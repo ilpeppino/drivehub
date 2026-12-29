@@ -1,8 +1,8 @@
 # Approval gates
 
-0.0.1 ends with this investigation. No baseline accepted yet.
+0.0.1 ends with this investigation. Baseline tagged v0.0.1.
 
-1. **0.0.2 proposed** — read-only compatibility inventory. With devices available record actual version, package, visible wireless mode, API, ABI, page size, display and sensor availability. Compare manifest identifiers against installed state. Deliver a coexistence matrix and stop. No build or device changes.
+1. **0.0.2 investigated, wireless mode pending** — read-only compatibility inventory. With devices available record actual version, package, visible wireless mode, API, ABI, page size, display and sensor availability. Compare manifest identifiers against installed state. Deliver a coexistence matrix and stop. No build or device changes.
 2. 0.0.3 — reproduce upstream build in isolation after approved toolchain provisioning.
 3. 0.0.4 — establish independent package identity and inspect merged manifest.
 4. 0.0.5 — remove tablet Play Services dependency and verify dependency graph.

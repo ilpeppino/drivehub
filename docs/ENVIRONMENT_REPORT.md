@@ -15,5 +15,5 @@ PASS indicates detection. Build readiness fails on the NDK. Follow-up detection 
 |Gradle|PASS|Wrapper 8.14.4 present, standalone absent. Execution NOT TESTED|
 |Git|PASS|2.54.0, clone succeeded|
 |ADB|PASS|Homebrew 1.0.41 / 37.0.0-14910828. Host daemon started, adb devices -l now lists one authorized USB tablet, SM_X200 gta8wifi|
-|Tablet and phone runtime|NOT TESTED|Only ADB enumeration performed. OS, installed version, sensors, projection and audio are owner context or pending checks|
+|Tablet and phone runtime|NOT TESTED|See [0.0.2 inventory](COMPATIBILITY_INVENTORY.md) for subsequent device probes. OS, installed version, sensors, projection and audio are owner context or pending checks|
 |Build, tests and profiling|NOT TESTED|Static investigation only|
