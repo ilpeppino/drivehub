@@ -1,4 +1,6 @@
-# DriveHub · 0.0.4
+# DriveHub · 0.0.5
+
+[Play Services removal and verification](docs/PLAY_SERVICES_AUDIT.md)
 
 [DriveHub identity and build verification](docs/IDENTITY_ISOLATION.md)
 

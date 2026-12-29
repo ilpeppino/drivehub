@@ -1,0 +1,1939 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 1c8875f..fe04e48 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -282,7 +282,6 @@ dependencies {
+     implementation("com.google.android.material:material:1.10.0")
+     implementation("androidx.appcompat:appcompat:1.6.1")
+     implementation("androidx.startup:startup-runtime:1.1.1")
+-    implementation("com.google.android.gms:play-services-nearby:19.3.0")
+     // ViewModel and LiveData
+     implementation("androidx.lifecycle:lifecycle-extensions:2.2.0")
+     implementation("androidx.core:core-ktx:1.12.0")
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 271feb4..073b4c1 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -3,7 +3,6 @@
+     xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-sdk tools:overrideLibrary="
+-        com.google.android.gms.nearby, com.google.android.gms.base, com.google.android.gms.tasks, com.google.android.gms.common,
+         rikka.shizuku.provider, rikka.shizuku.api, rikka.shizuku.shared, rikka.shizuku.aidl, com.topjohnwu.superuser" />
+ 
+     <queries>
+@@ -348,7 +347,6 @@
+                 <action android:name="dev.drivehub.ACTION_START_WIRELESS_SCAN" />
+                 <action android:name="dev.drivehub.ACTION_NATIVE_AA_POKE" />
+                 <action android:name="dev.drivehub.ACTION_NATIVE_AA_CANCEL_POKE" />
+-                <action android:name="dev.drivehub.ACTION_NEARBY_CONNECT" />
+                 <action android:name="dev.drivehub.ACTION_CHECK_USB" />
+                 <action android:name="dev.drivehub.ACTION_REFRESH_SENSORS" />
+                 <action android:name="dev.drivehub.ACTION_RESTART_AUDIO" />
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
+index c60678a..5592910 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
+@@ -2589,7 +2589,6 @@ class AapService : Service() {
+                     wasSelfMode -> "Self"
+                     state.restartEndpoint != null -> "Server"
+                     settings.lastConnectionType == Settings.CONNECTION_TYPE_USB -> "USB"
+-                    settings.lastConnectionType == Settings.CONNECTION_TYPE_NEARBY -> "Nearby"
+                     else -> wifiLauncherManager.activeMode.toString()
+                 },
+                 remainingMs = state.settingsRestartUntilMs - SystemClock.elapsedRealtime(),
+@@ -2619,9 +2618,6 @@ class AapService : Service() {
+                         }
+                         settings.lastConnectionType == Settings.CONNECTION_TYPE_USB ->
+                             usbLauncherManager.restartForSettings(state)
+-                        settings.lastConnectionType == Settings.CONNECTION_TYPE_NEARBY ->
+-                            (wifiLauncherManager.active as? WifiLauncherHelper)?.nearbyManager
+-                                ?.restartForSettings(state.settingsRestartUntilMs)
+                         wifiLauncherManager.activeMode == WifiLauncherMode.NATIVE -> {
+                             // Decompiled AA 17.6.663454: the type 15 (ByeBye) handler records
+                             // every reason except DEVICE_SWITCH as PROTOCOL_BYEBYE_REQUESTED_BY_CAR;
+@@ -4632,31 +4628,6 @@ class AapService : Service() {
+                     launcher?.triggerWifiDirectRefresh()
+                 }
+             }
+-            ACTION_NEARBY_CONNECT         -> {
+-                val endpointId = intent?.getStringExtra(EXTRA_ENDPOINT_ID)
+-                if (endpointId != null) {
+-                    AppLog.i("AapService: Connecting to Nearby endpoint $endpointId")
+-
+-                    // The endpoint id came from the advertiser that is running. Replacing the
+-                    // launcher first stopped it - and stopDiscovery() with it - then handed the id
+-                    // to a client that had discovered nothing, so requestConnection() was asking
+-                    // about an endpoint it had never seen. It also switched a user in Auto or
+-                    // Native mode over to Helper/Nearby without being asked.
+-                    //
+-                    // Only when nothing is running is a launcher built, and then the endpoint is
+-                    // stale by the same argument, so the fresh scan is all that can be offered.
+-                    val active = wifiLauncherManager.active as? WifiLauncherHelper
+-                    if (active != null && active.strategy == HelperStrategy.NEARBY_DEVICES) {
+-                        if (active.nearbyManager != null) wifiLauncherManager.liftUserCancel("the user selected a Nearby endpoint")
+-                        active.nearbyManager?.connectToEndpoint(endpointId)
+-                    } else {
+-                        AppLog.i("AapService: Nearby is not the running transport — arming it before connecting.")
+-                        val launcher = WifiLauncherHelper(wifiLauncherManager, HelperStrategy.NEARBY_DEVICES)
+-                        wifiLauncherManager.setActive(launcher, force = true, userRequested = true)
+-                        launcher.nearbyManager?.connectToEndpoint(endpointId)
+-                    }
+-                }
+-            }
+             ACTION_DISCONNECT            -> {
+                 parkRetainedHct()
+                 AppLog.i("Disconnect action received.")
+@@ -5076,7 +5047,6 @@ class AapService : Service() {
+         const val EXTRA_DEFER_CARPLAY               = "defer_carplay"
+         const val ACTION_NATIVE_AA_PROMPT_SHOWN     = "dev.drivehub.ACTION_NATIVE_AA_PROMPT_SHOWN"
+         const val ACTION_NATIVE_AA_PROMPT_DISMISSED = "dev.drivehub.ACTION_NATIVE_AA_PROMPT_DISMISSED"
+-        const val ACTION_NEARBY_CONNECT             = "dev.drivehub.ACTION_NEARBY_CONNECT"
+         const val ACTION_CHECK_USB                 = "dev.drivehub.ACTION_CHECK_USB"
+         const val ACTION_STOP_SERVICE              = "dev.drivehub.aap.action.STOP_SERVICE"
+         const val ACTION_DISCONNECT                = "dev.drivehub.ACTION_DISCONNECT"
+@@ -5183,6 +5153,5 @@ class AapService : Service() {
+         const val EXTRA_PICK_FROM_PLAN = "extra_pick_from_plan"
+         const val EXTRA_DEVICE_NAME = "extra_device_name"
+         const val EXTRA_BY_COMMAND = "extra_by_command"
+-        const val EXTRA_ENDPOINT_ID = "extra_endpoint_id"
+     }
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicy.kt
+index 29a700a..932ad21 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicy.kt
+@@ -132,12 +132,6 @@ object AutomationCommandPolicy {
+             )
+             HeadUnitCommand.ACTION_SET_NIGHT_MODE -> nightMode(extras)
+             HeadUnitCommand.ACTION_NATIVE_AA_POKE -> nativePoke(extras)
+-            HeadUnitCommand.ACTION_NEARBY_CONNECT -> requiring(extras, HeadUnitCommand.EXTRA_ENDPOINT_ID) { id ->
+-                Effect.StartService(
+-                    AapService.ACTION_NEARBY_CONNECT,
+-                    stringExtras = mapOf(AapService.EXTRA_ENDPOINT_ID to id)
+-                )
+-            }
+             HeadUnitCommand.ACTION_QUERY_STATE -> listOf(Effect.QueryState)
+             HeadUnitCommand.ACTION_SCREEN_OFF ->
+                 if (state.screenOffGranted) listOf(Effect.TurnScreenOff)
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/WifiLauncherHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/WifiLauncherHelper.kt
+index 24ce2ae..12217c7 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/WifiLauncherHelper.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/WifiLauncherHelper.kt
+@@ -8,7 +8,6 @@ import com.andrerinas.openheadunit.App
+ import com.andrerinas.openheadunit.R
+ import com.andrerinas.openheadunit.connection.ConnectionStage
+ import com.andrerinas.openheadunit.connection.ConnectionStageTracker
+-import com.andrerinas.openheadunit.connection.wifi.modes.helper.NearbyManager
+ import com.andrerinas.openheadunit.connection.wifi.modes.helper.HelperStrategy
+ import com.andrerinas.openheadunit.connection.wifi.WifiLauncher
+ import com.andrerinas.openheadunit.connection.wifi.WifiLauncherManager
+@@ -25,8 +24,6 @@ class WifiLauncherHelper : WifiLauncher {
+ 
+     val strategy: HelperStrategy
+ 
+-    var nearbyManager: NearbyManager? = null
+-        private set
+ 
+     constructor(manager: WifiLauncherManager) : super(manager) {
+         // copy settings early in construction to align with #hasSameStartConfiguration
+@@ -72,10 +69,6 @@ class WifiLauncherHelper : WifiLauncher {
+                     ToastUtils.showToast(service, service.getString(R.string.wifi_disabled_info), Toast.LENGTH_SHORT)
+                 }
+             }
+-            HelperStrategy.NEARBY_DEVICES -> { // Google Nearby
+-                initNearbyManager()
+-                nearbyManager?.start()
+-            }
+             HelperStrategy.PHONE_HOTSPOT, HelperStrategy.HEADUNIT_HOTSPOT -> { /* Host/Passive - just wait for connection on WirelessServer port */ }
+         }
+ 
+@@ -94,14 +87,12 @@ class WifiLauncherHelper : WifiLauncher {
+         manager.sharedServices.startWirelessServer(this)
+         when (strategy) {
+             HelperStrategy.WIFI_DIRECT -> manager.sharedServices.wifiDirectManager?.refreshHelperGroup()
+-            HelperStrategy.NEARBY_DEVICES -> nearbyManager?.resumeDiscoveryIfIdle()
+             else -> restartDiscovery()
+         }
+     }
+ 
+     override fun restartDiscovery() {
+         when (strategy) {
+-            HelperStrategy.NEARBY_DEVICES -> nearbyManager?.start()
+             HelperStrategy.WIFI_DIRECT -> {
+                 val wifiManager = service.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                 val wifiDirect = manager.sharedServices.wifiDirectManager
+@@ -123,27 +114,5 @@ class WifiLauncherHelper : WifiLauncher {
+         }
+     }
+ 
+-    override fun stop(seq: WifiLauncherStopSequence) {
+-        if (!seq.handledAt(WifiLauncherStopSequence.LAST))
+-            return
+-
+-        nearbyManager?.stop()
+-    }
+-
+-    private fun initNearbyManager() {
+-        if (nearbyManager != null)
+-            return
+-
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+-            try {
+-                nearbyManager = NearbyManager(service, service.serviceScope) { socket, admission ->
+-                    val appSettings = App.provide(service).settings
+-                    admission.run { appSettings.saveLastConnection(Settings.CONNECTION_TYPE_NEARBY) }
+-                    App.provide(service).commManager.connect(socket, admission = admission)
+-                }
+-            } catch (e: Exception) {
+-                AppLog.e("AapService: Failed to init NearbyManager: ${e.message}")
+-            }
+-        }
+-    }
++    override fun stop(seq: WifiLauncherStopSequence) = Unit
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/HelperStrategy.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/HelperStrategy.kt
+index 452847f..7db5cb9 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/HelperStrategy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/HelperStrategy.kt
+@@ -4,13 +4,13 @@ enum class HelperStrategy(val id: Int) {
+ 
+     COMMON_WIFI(0), // NSD
+     WIFI_DIRECT(1), // P2P
+-    NEARBY_DEVICES(2), // Google Nearby
++    // ID 2 retired. Keep persisted hotspot IDs stable.
+     PHONE_HOTSPOT(3),
+     HEADUNIT_HOTSPOT(4);
+ 
+     companion object {
+ 
+-        val DEFAULT: HelperStrategy = NEARBY_DEVICES
++        val DEFAULT: HelperStrategy = COMMON_WIFI
+ 
+ 
+         fun byIdOrDefault(id: Int): HelperStrategy {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyManager.kt
+deleted file mode 100644
+index 33fd345..0000000
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyManager.kt
++++ /dev/null
+@@ -1,618 +0,0 @@
+-package com.andrerinas.openheadunit.connection.wifi.modes.helper
+-
+-import com.andrerinas.openheadunit.connection.SettingsRestartRecovery
+-import android.Manifest
+-import android.content.Context
+-import android.content.pm.PackageManager
+-import android.os.SystemClock
+-import android.os.Build
+-import android.os.ParcelFileDescriptor
+-import android.widget.Toast
+-import androidx.core.content.ContextCompat
+-import com.andrerinas.openheadunit.connection.ConnectionAdmissionRejectedException
+-import com.andrerinas.openheadunit.connection.ConnectionAdmission
+-import com.andrerinas.openheadunit.connection.ConnectionStage
+-import com.andrerinas.openheadunit.connection.ConnectionStageTracker
+-import com.andrerinas.openheadunit.utils.AppLog
+-import com.andrerinas.openheadunit.utils.Settings
+-import com.andrerinas.openheadunit.utils.ToastUtils
+-import com.google.android.gms.nearby.Nearby
+-import com.google.android.gms.nearby.connection.BandwidthInfo
+-import com.google.android.gms.nearby.connection.ConnectionInfo
+-import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+-import com.google.android.gms.nearby.connection.ConnectionResolution
+-import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
+-import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+-import com.google.android.gms.nearby.connection.DiscoveryOptions
+-import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+-import com.google.android.gms.nearby.connection.Payload
+-import com.google.android.gms.nearby.connection.PayloadCallback
+-import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+-import com.google.android.gms.nearby.connection.Strategy
+-import kotlinx.coroutines.CancellationException
+-import kotlinx.coroutines.currentCoroutineContext
+-import kotlinx.coroutines.ensureActive
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.Job
+-import kotlinx.coroutines.delay
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.launch
+-import java.net.Socket
+-
+-/**
+- * Manages Google Nearby Connections on the Headunit (Tablet).
+- * The Tablet acts as a DISCOVERER only.
+- */
+-class NearbyManager(
+-    private val context: Context,
+-    private val scope: CoroutineScope,
+-    private val onSocketReady: suspend (Socket, ConnectionAdmission) -> Unit
+-) {
+-
+-    data class DiscoveredEndpoint(val id: String, val name: String)
+-
+-    companion object {
+-        private val _discoveredEndpoints = MutableStateFlow<List<DiscoveredEndpoint>>(emptyList())
+-        val discoveredEndpoints: StateFlow<List<DiscoveredEndpoint>> = _discoveredEndpoints
+-    }
+-
+-    // A callback belongs to the request that created it, even if Nearby reuses its endpoint ID.
+-    // The same monitor covers delayed tunnel publication and retirement.
+-    private val attempts = NearbyAttemptGuard()
+-
+-    private val connectionsClient = Nearby.getConnectionsClient(context)
+-    private val SERVICE_ID = "com.andrerinas.openhu"
+-    private val STRATEGY = Strategy.P2P_POINT_TO_POINT
+-    private var isRunning = false
+-    private var tunnelJob: Job? = null
+-    private var discoveryGeneration: Any? = null
+-    private var isConnecting = false
+-    private var settingsRestartPeer: String? = null
+-    private var settingsRestartUntilMs = 0L
+-    private var settingsRestartTimeoutJob: Job? = null
+-
+-    // Written on the Nearby callback thread, read from the upgrade-timeout and tunnel coroutines.
+-    @Volatile
+-    private var activeNearbySocket: NearbySocket? = null
+-
+-    @Volatile
+-    private var activeEndpointId: String? = null
+-
+-    // Written on the IO coroutine that builds the tunnel, read by stop() on whichever thread tears
+-    // the session down. Volatile for the same reason as activeNearbySocket above: without it a
+-    // stop() can read null and leave the pipes open.
+-    @Volatile
+-    private var activePipes: Array<ParcelFileDescriptor>? = null
+-    private var upgradeTimeoutJob: Job? = null
+-
+-    /** The phone's stream, when it arrived before [activeNearbySocket] existed to hold it. */
+-    @Volatile
+-    private var pendingInboundStream: java.io.InputStream? = null
+-
+-    /**
+-     * Highest bandwidth quality Nearby has reported per endpoint, so the tunnel decision does not
+-     * depend on which of the two callbacks that inform it happens to arrive first.
+-     *
+-     * Concurrent because the Nearby callback thread writes it while the upgrade-timeout coroutine
+-     * reads it to say what quality it did see.
+-     */
+-    private val lastQuality: MutableMap<String, Int> = java.util.concurrent.ConcurrentHashMap()
+-
+-    /**
+-     * The Wi-Fi network this device was on when the Nearby connection was accepted.
+-     *
+-     * Compared again when a tunnel fails, because the two failure modes look identical from here
+-     * and need opposite responses. If the network is still the same one, the peer simply never
+-     * answered. If it has been replaced, our own Wi-Fi went down and came back while Nearby was
+-     * negotiating its upgrade -- the radio could not hold the access point link while forming the
+-     * peer-to-peer group -- and no amount of retrying against that phone will help.
+-     */
+-    @Volatile
+-    private var networkAtConnect: Long? = null
+-    private val settings = Settings(context)
+-
+-    fun resumeDiscoveryIfIdle(): Unit = attempts.locked {
+-        // Discovery can be stopped while Nearby waits for a Wi-Fi bandwidth upgrade.
+-        // Restarting it then would clear endpoints and overwrite the connecting stage.
+-        if (isConnecting || activeEndpointId != null || activeNearbySocket != null) return@locked
+-        start()
+-    }
+-
+-    fun start(): Unit = attempts.locked {
+-        if (!hasRequiredPermissions()) {
+-            AppLog.w("NearbyManager: Missing required location/bluetooth permissions. Skipping start.")
+-            return@locked
+-        }
+-        if (isRunning) {
+-            AppLog.i("NearbyManager: Already running discovery.")
+-            return@locked
+-        }
+-        AppLog.i("NearbyManager: Starting Nearby (Discoverer only)...")
+-        ConnectionStageTracker.report(ConnectionStage.SEARCHING)
+-        isRunning = true
+-        _discoveredEndpoints.value = emptyList()
+-        startDiscovery()
+-    }
+-
+-    private fun hasRequiredPermissions(): Boolean {
+-        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+-        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+-        if (!hasCoarse && !hasFine) return false
+-
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+-            val hasAdvertise = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+-            val hasScan = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+-            val hasConnect = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+-            if (!hasAdvertise || !hasScan || !hasConnect) return false
+-        }
+-
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            val hasNearby = ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+-            if (!hasNearby) return false
+-        }
+-
+-        return true
+-    }
+-
+-    /** Save grants one retry of the same peer even when automatic connection is disabled. */
+-    fun restartForSettings(untilMs: Long = SystemClock.elapsedRealtime() +
+-        SettingsRestartRecovery.WINDOW_MS): Unit = attempts.locked {
+-        val peer = settings.lastNearbyDeviceName.takeIf { it.isNotEmpty() } ?: return@locked
+-        stop()
+-        settingsRestartPeer = peer
+-        settingsRestartUntilMs = untilMs
+-        start()
+-        val generation = discoveryGeneration
+-        settingsRestartTimeoutJob = scope.launch {
+-            delay((untilMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+-            attempts.locked {
+-                if (discoveryGeneration !== generation || settingsRestartUntilMs != untilMs) return@locked
+-                settingsRestartPeer = null
+-                // An already discovered phone need not produce a second FOUND callback.
+-                // Reconsider the list under ordinary preferences, without granting another retry.
+-                if (isRunning && settings.autoConnectLastSession && !isConnecting && activeEndpointId == null) {
+-                    _discoveredEndpoints.value.firstOrNull { it.name == settings.lastNearbyDeviceName }
+-                        ?.let { connectToEndpoint(it.id) }
+-                }
+-            }
+-        }
+-    }
+-
+-    fun stop(): Unit = attempts.locked {
+-        settingsRestartTimeoutJob?.cancel()
+-        settingsRestartTimeoutJob = null
+-        settingsRestartPeer = null
+-        AppLog.i("NearbyManager: Stopping discovery and disconnecting from any active endpoint...")
+-        isRunning = false
+-        discoveryGeneration = null
+-        connectionsClient.stopDiscovery()
+-        retireAttempt()
+-        _discoveredEndpoints.value = emptyList()
+-    }
+-
+-    /** Retire this attempt without stopping an ongoing discovery or starting a new discovery run. */
+-    private fun failAttempt(attempt: NearbyAttemptGuard.Attempt) {
+-        attempts.run(attempt) {
+-            retireAttempt()
+-        }
+-    }
+-
+-    private fun retireAttempt(): Unit = attempts.retire { attempt ->
+-        isConnecting = false
+-        tunnelJob?.cancel()
+-        tunnelJob = null
+-        upgradeTimeoutJob?.cancel()
+-        upgradeTimeoutJob = null
+-        (activeEndpointId ?: attempt?.endpoint)?.let { connectionsClient.disconnectFromEndpoint(it) }
+-        activeEndpointId = null
+-        activeNearbySocket?.close()
+-        activeNearbySocket = null
+-        pendingInboundStream?.let { try { it.close() } catch (_: Exception) {} }
+-        pendingInboundStream = null
+-        activePipes?.forEach { try { it.close() } catch (_: Exception) {} }
+-        activePipes = null
+-        lastQuality.clear()
+-        networkAtConnect = null
+-    }
+-
+-    /**
+-     * Manually initiate a connection to a specific discovered endpoint.
+-     * Called from HomeFragment when user taps a device in the list.
+-     */
+-    fun connectToEndpoint(endpointId: String): Unit = attempts.locked {
+-        if (isConnecting) {
+-            AppLog.w("NearbyManager: Already connecting, ignoring request for $endpointId")
+-            return@locked
+-        }
+-        // Auto-connect fires from onEndpointFound and the user can tap the same device in the list a
+-        // moment later. Once the first attempt has *succeeded*, isConnecting is already back to
+-        // false, so that guard alone let the second request through to be rejected with
+-        // STATUS_ALREADY_CONNECTED_TO_ENDPOINT -- an error line for what is simply a duplicate.
+-        if (activeEndpointId == endpointId) {
+-            AppLog.i("NearbyManager: Already connected to $endpointId, ignoring duplicate request")
+-            return@locked
+-        }
+-        settingsRestartPeer = null
+-        if (activeEndpointId != null) retireAttempt()
+-        AppLog.i("NearbyManager: Requesting connection to endpoint: $endpointId")
+-        // Nothing has been reported about this attempt yet, so nothing may be carried into it.
+-        lastQuality.remove(endpointId)
+-        isConnecting = true
+-
+-        val attempt = attempts.begin(endpointId)
+-        connectionsClient.requestConnection(Build.MODEL, endpointId, connectionLifecycleCallback(attempt))
+-            .addOnFailureListener { e ->
+-                failAttempt(attempt)
+-                AppLog.e("NearbyManager: Failed to request connection: ${e.message}")
+-            }
+-    }
+-
+-    private fun startDiscovery() {
+-        isRunning = true
+-        val discoveryOptions = DiscoveryOptions.Builder()
+-            .setStrategy(STRATEGY)
+-            .build()
+-
+-        AppLog.i("NearbyManager: Requesting Discovery with SERVICE_ID: $SERVICE_ID (Strategy: P2P_POINT_TO_POINT)")
+-        val generation = Any()
+-        discoveryGeneration = generation
+-        connectionsClient.startDiscovery(SERVICE_ID, endpointDiscoveryCallback(generation), discoveryOptions)
+-            .addOnSuccessListener { AppLog.d("NearbyManager: [OK] Discovery started.") }
+-            .addOnFailureListener { e ->
+-                AppLog.e("NearbyManager: [ERROR] Discovery failed: ${e.message}")
+-                attempts.locked {
+-                    if (discoveryGeneration === generation) {
+-                        isRunning = false
+-                        discoveryGeneration = null
+-                    }
+-                }
+-            }
+-    }
+-
+-    private fun endpointDiscoveryCallback(generation: Any) = object : EndpointDiscoveryCallback() {
+-        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) = attempts.locked {
+-            if (discoveryGeneration !== generation || !isRunning) return@locked
+-            AppLog.i("NearbyManager: Endpoint FOUND: ${info.endpointName} ($endpointId)")
+-            ConnectionStageTracker.report(ConnectionStage.PHONE_ANSWERED)
+-            val current = _discoveredEndpoints.value.toMutableList()
+-            if (current.none { it.id == endpointId }) {
+-                current.add(DiscoveredEndpoint(endpointId, info.endpointName))
+-                _discoveredEndpoints.value = current
+-            }
+-
+-            // A settings retry follows only the peer whose tunnel was just retired. Discovery
+-            // supplies its current endpoint ID; the previous ID need not survive disconnect.
+-            // Check the clock too: a queued timeout must not extend Save's permission.
+-            if (SystemClock.elapsedRealtime() >= settingsRestartUntilMs) settingsRestartPeer = null
+-            val restartPeer = settingsRestartPeer
+-            if (restartPeer != null) {
+-                if (restartPeer == info.endpointName && !isConnecting && activeEndpointId == null) {
+-                    connectToEndpoint(endpointId)
+-                }
+-                return@locked
+-            }
+-
+-            // Auto-connect logic
+-            val autoConnectMode = settings.autoConnectLastSession
+-            AppLog.i("NearbyManager: Auto-connect check: Enabled=$autoConnectMode, isConnecting=$isConnecting, activeEndpointId=$activeEndpointId")
+-
+-            if (autoConnectMode && !isConnecting && activeEndpointId == null) {
+-                val lastDevice = settings.lastNearbyDeviceName
+-                AppLog.i("NearbyManager: Comparing found '${info.endpointName}' with last known '$lastDevice'")
+-                if (lastDevice.isNotEmpty() && lastDevice == info.endpointName) {
+-                    AppLog.i("NearbyManager: MATCH! Auto-connecting to known device '$lastDevice'...")
+-                    connectToEndpoint(endpointId)
+-                }
+-            }
+-        }
+-
+-        override fun onEndpointLost(endpointId: String) = attempts.locked {
+-            if (discoveryGeneration !== generation || !isRunning) return@locked
+-            AppLog.i("NearbyManager: Endpoint LOST: $endpointId")
+-            val current = _discoveredEndpoints.value.toMutableList()
+-            current.removeAll { it.id == endpointId }
+-            _discoveredEndpoints.value = current
+-        }
+-    }
+-
+-    private fun connectionLifecycleCallback(attempt: NearbyAttemptGuard.Attempt) = object : ConnectionLifecycleCallback() {
+-        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+-            attempts.run(attempt, endpointId) {
+-                AppLog.i("NearbyManager: Connection INITIATED with $endpointId (${info.endpointName}). Token: ${info.authenticationToken}")
+-                AppLog.i("NearbyManager: Automatically ACCEPTING connection...")
+-
+-                // Save last connected device name for auto-reconnect
+-                AppLog.i("NearbyManager: Saving '${info.endpointName}' as last connected device candidate.")
+-                settings.lastNearbyDeviceName = info.endpointName
+-
+-                // Stop discovery as soon as it finds the target.
+-                isRunning = false
+-                discoveryGeneration = null
+-                connectionsClient.stopDiscovery()
+-
+-                connectionsClient.acceptConnection(endpointId, payloadCallback(attempt))
+-                    .addOnFailureListener { e ->
+-                        failAttempt(attempt)
+-                        AppLog.e("NearbyManager: Failed to accept connection: ${e.message}")
+-                    }
+-            }
+-        }
+-
+-        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+-            attempts.run(attempt, endpointId) {
+-                val status = result.status
+-                AppLog.i("NearbyManager: Connection RESULT for $endpointId: StatusCode=${status.statusCode} (${status.statusMessage})")
+-                if (status.statusCode != ConnectionsStatusCodes.STATUS_OK) {
+-                    failAttempt(attempt)
+-                    return@run
+-                }
+-                isConnecting = false
+-                activeEndpointId = endpointId
+-                networkAtConnect = currentNetworkHandle()
+-                AppLog.i("NearbyManager: Connected successfully!")
+-                ConnectionStageTracker.report(ConnectionStage.PHONE_JOINING)
+-                // HIGH can arrive before the result; either callback may complete the pair.
+-                maybeBuildTunnel(attempt, endpointId)
+-                if (activeNearbySocket == null) {
+-                    AppLog.i("NearbyManager: Waiting up to 10s for bandwidth upgrade to HIGH quality (Wi-Fi)...")
+-                    upgradeTimeoutJob?.cancel()
+-                    upgradeTimeoutJob = scope.launch {
+-                        delay(10_000)
+-                        attempts.run(attempt) {
+-                            if (activeNearbySocket == null) {
+-                                AppLog.e("NearbyManager: Bandwidth upgrade timed out after 10s (best quality seen: ${qualityName(lastQuality[endpointId])}). Disconnecting to prevent Bluetooth fallback.")
+-                                describeTunnelFailure()?.let { AppLog.e("NearbyManager: $it") }
+-                                scope.launch(Dispatchers.Main) {
+-                                    ToastUtils.showToast(
+-                                        context,
+-                                        "Google Nearby connection failed: Wi-Fi bandwidth upgrade timed out. Please check Wi-Fi & Bluetooth settings.",
+-                                        Toast.LENGTH_LONG
+-                                    )
+-                                }
+-                                failAttempt(attempt)
+-                            }
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-
+-        override fun onBandwidthChanged(endpointId: String, bandwidthInfo: BandwidthInfo) {
+-            attempts.run(attempt, endpointId) {
+-                AppLog.i("NearbyManager: Bandwidth changed for $endpointId: Quality=${bandwidthInfo.quality} (${qualityName(bandwidthInfo.quality)})")
+-                lastQuality[endpointId] = maxOf(lastQuality[endpointId] ?: Int.MIN_VALUE, bandwidthInfo.quality)
+-                maybeBuildTunnel(attempt, endpointId)
+-            }
+-        }
+-
+-        override fun onDisconnected(endpointId: String) {
+-            attempts.run(attempt, endpointId) {
+-                AppLog.i("NearbyManager: DISCONNECTED from $endpointId")
+-                // Retire the tunnel as well as the endpoint. A new connection needs fresh streams.
+-                failAttempt(attempt)
+-            }
+-        }
+-    }
+-
+-    /**
+-     * Builds the stream tunnel once both preconditions hold, whichever callback satisfies the last
+-     * one. Called from [ConnectionLifecycleCallback.onConnectionResult] and
+-     * [ConnectionLifecycleCallback.onBandwidthChanged] under the attempt monitor. Delayed work
+-     * holds the same monitor while publishing its pipes and handing the socket to AAP.
+-     *
+-     * Splitting this out of the bandwidth callback removes an ordering assumption: HIGH reported
+-     * before the connection result had recorded the endpoint used to be dropped on the floor, and
+-     * Nearby does not report it again.
+-     */
+-    private fun maybeBuildTunnel(attempt: NearbyAttemptGuard.Attempt, endpointId: String) {
+-        if (activeEndpointId != endpointId) return
+-        if (activeNearbySocket != null) return
+-        if (lastQuality[endpointId] != BandwidthInfo.Quality.HIGH) return
+-
+-        AppLog.i("NearbyManager: Wi-Fi Bandwidth Upgrade successful (Quality: HIGH). Initiating stream tunnel...")
+-        ConnectionStageTracker.report(ConnectionStage.PHONE_JOINING)
+-
+-        upgradeTimeoutJob?.cancel()
+-        upgradeTimeoutJob = null
+-
+-        val socket = NearbySocket()
+-        activeNearbySocket = socket
+-
+-        // The phone may already have sent its half while we were still setting up.
+-        pendingInboundStream?.let {
+-            AppLog.i("NearbyManager: Attaching the inbound STREAM that arrived before the socket existed.")
+-            socket.inputStreamWrapper = it
+-            pendingInboundStream = null
+-        }
+-
+-        tunnelJob = scope.launch(Dispatchers.IO) {
+-            // The socket built just above, not whatever happens to be current when this coroutine
+-            // gets to run. A stop() and a fresh upgrade in between would otherwise have this body
+-            // attach its pipe to a socket belonging to the next session; if that has happened, this
+-            // tunnel is obsolete and there is nothing here worth finishing.
+-            if (activeNearbySocket !== socket) return@launch
+-            val sock = socket
+-
+-            // Give the phone a moment to register its payload handler before we send. This is no
+-            // longer load-bearing -- both sides now hold an early stream instead of discarding it --
+-            // but arriving in the expected order still saves a round trip through that path.
+-            AppLog.i("NearbyManager: Waiting 800ms for phone state synchronization...")
+-            kotlinx.coroutines.delay(800)
+-
+-            val ready = attempts.run(attempt, endpointId) {
+-                if (activeNearbySocket !== sock || sock.isClosed) return@run
+-                try {
+-                    // 1. Create outgoing pipe (Tablet -> Phone)
+-                    val pipes = android.os.ParcelFileDescriptor.createPipe()
+-                    activePipes = pipes
+-                    val outputStream = android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])
+-                    sock.outputStreamWrapper = outputStream
+-
+-                    // 2. Initiate stream tunnel
+-                    AppLog.i("NearbyManager: Initiating stream tunnel to $endpointId...")
+-                    val tabletToPhonePayload = Payload.fromStream(pipes[0])
+-                    AppLog.i("NearbyManager: Sending STREAM payload (ID: ${tabletToPhonePayload.id})")
+-
+-                    connectionsClient.sendPayload(endpointId, tabletToPhonePayload)
+-                        .addOnSuccessListener {
+-                            AppLog.i("NearbyManager: [OK] Tablet->Phone stream payload registered.")
+-                        }
+-                        .addOnFailureListener { e ->
+-                            failAttempt(attempt)
+-                            AppLog.e("NearbyManager: [ERROR] Failed to send stream: ${e.message}")
+-                        }
+-
+-                    // [CRITICAL] Start AA handshake immediately.
+-                    // NearbySocket.read() will block internally until Phone stream arrives.
+-                    AppLog.i("NearbyManager: Starting AA handshake now. Input will block until stream arrives.")
+-                } catch (e: Exception) {
+-                    AppLog.e("NearbyManager: Failed to build stream tunnel", e)
+-                    failAttempt(attempt)
+-                }
+-            }
+-            if (ready && !sock.isClosed) {
+-                currentCoroutineContext().ensureActive()
+-                val admission = ConnectionAdmission { action -> attempts.run(attempt, action = action) }
+-                // Keep the connect coroutine a child of this attempt, including its suspension
+-                // in CommManager while the previous connection is being retired.
+-                handOverTunnel(attempt, sock, admission)
+-            }
+-        }
+-    }
+-
+-    // Await the consumer's final ownership decision, not just socket creation. Rejection and
+-    // other failures retire only this attempt; a later attempt's endpoint and pipes stay intact.
+-    internal suspend fun handOverTunnel(
+-        attempt: NearbyAttemptGuard.Attempt, sock: Socket, admission: ConnectionAdmission,
+-    ) {
+-        try {
+-            onSocketReady(sock, admission)
+-        } catch (e: ConnectionAdmissionRejectedException) {
+-            failAttempt(attempt)
+-            AppLog.i("NearbyManager: tunnel handoff superseded; retired its attempt")
+-        } catch (e: CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            AppLog.e("NearbyManager: Failed to hand over stream tunnel", e)
+-            failAttempt(attempt)
+-        }
+-    }
+-
+-    /**
+-     * Identifier of the currently active network, or null below API 23 where it cannot be asked.
+-     * A new identifier for the same access point still counts as a change -- that is precisely the
+-     * event worth catching, since it means the link was torn down and rebuilt.
+-     */
+-    private fun currentNetworkHandle(): Long? {
+-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return null
+-        return try {
+-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+-            cm?.activeNetwork?.networkHandle
+-        } catch (e: Exception) {
+-            null
+-        }
+-    }
+-
+-    /**
+-     * Says which of the two indistinguishable tunnel failures this was, so the log carries a
+-     * conclusion rather than a symptom. Returns null when the question cannot be answered.
+-     */
+-    private fun describeTunnelFailure(): String? {
+-        val before = networkAtConnect ?: return null
+-        val now = currentNetworkHandle() ?: return null
+-        return if (before == now) {
+-            "This head unit's Wi-Fi stayed up throughout, so the link was healthy on our side and " +
+-                    "the phone simply never registered its stream payload."
+-        } else {
+-            "This head unit's Wi-Fi was torn down and rebuilt while Nearby was negotiating its " +
+-                    "bandwidth upgrade. The radio cannot hold the access point connection and form " +
+-                    "the peer-to-peer group this phone asked for at the same time, so the upgraded " +
+-                    "channel never carried data. Putting both devices on the same Wi-Fi band, or " +
+-                    "using the Common WiFi / Headunit Server strategy (which runs over the existing " +
+-                    "network and never reconfigures the radio), avoids this entirely."
+-        }
+-    }
+-
+-    private fun qualityName(quality: Int?): String = when (quality) {
+-        null -> "none reported"
+-        BandwidthInfo.Quality.LOW -> "LOW"
+-        BandwidthInfo.Quality.MEDIUM -> "MEDIUM"
+-        BandwidthInfo.Quality.HIGH -> "HIGH"
+-        // A documented member of the enum, so naming it beats reporting it as unrecognised.
+-        BandwidthInfo.Quality.UNKNOWN -> "UNKNOWN"
+-        else -> "unknown($quality)"
+-    }
+-
+-    private fun payloadCallback(attempt: NearbyAttemptGuard.Attempt) = object : PayloadCallback() {
+-        override fun onPayloadReceived(endpointId: String, payload: Payload) {
+-            AppLog.i("NearbyManager: Payload RECEIVED from $endpointId. Type: ${payload.type}")
+-            if (payload.type == Payload.Type.STREAM) {
+-                AppLog.i("NearbyManager: Received incoming STREAM payload. Completing bidirectional tunnel.")
+-                val inbound = payload.asStream()?.asInputStream()
+-                val accepted = attempts.run(attempt, endpointId) {
+-                    val socket = activeNearbySocket
+-                    if (inbound == null) {
+-                        // A STREAM payload with nothing readable behind it. Nothing can be done with it,
+-                        // and storing it was worse than dropping it: the log said the stream was held
+-                        // while a null went into the slot, so the wait that follows timed out against a
+-                        // message claiming the opposite. Say what happened and leave the slot alone.
+-                        AppLog.e(
+-                            "NearbyManager: Inbound STREAM payload carried no readable stream. The tunnel " +
+-                                    "cannot be completed from this payload; waiting for another."
+-                        )
+-                    } else if (pendingInboundStream != null || socket?.inputStreamWrapper != null || socket?.isClosed == true) {
+-                        // A tunnel has one inbound stream. Replacing it would splice two byte streams
+-                        // into the same TLS session; retain the first and close the duplicate.
+-                        if (inbound !== pendingInboundStream && inbound !== socket?.inputStreamWrapper) {
+-                            try { inbound.close() } catch (_: Exception) {}
+-                        }
+-                    } else if (socket != null) {
+-                        socket.inputStreamWrapper = inbound
+-                        AppLog.i("NearbyManager: InputStream assigned to socket. Handshake should continue.")
+-                    } else {
+-                        // Arriving before our own socket exists is legal -- the two sides register their
+-                        // payloads independently and nothing orders them. Dropping it here (which a
+-                        // null-safe assignment did, silently) cost us the only inbound stream the phone
+-                        // will ever send: it does not retry, so the tunnel stayed half-open until Nearby
+-                        // gave up minutes later with no record of the cause.
+-                        AppLog.w("NearbyManager: Inbound STREAM arrived before the socket existed; holding it until the tunnel is built.")
+-                        pendingInboundStream = inbound
+-                    }
+-                }
+-                if (!accepted) try { inbound?.close() } catch (_: Exception) {}
+-            } else if (payload.type == Payload.Type.BYTES) {
+-                val msg = String(payload.asBytes() ?: byteArrayOf())
+-                AppLog.i("NearbyManager: Received BYTES payload: $msg")
+-                if (msg == "PING") {
+-                    AppLog.i("NearbyManager: Received PING from Phone. Connections are alive.")
+-                }
+-            }
+-        }
+-
+-
+-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
+-            attempts.run(attempt, endpointId) {
+-                if (update.status == PayloadTransferUpdate.Status.SUCCESS) {
+-                    AppLog.d("NearbyManager: Payload transfer SUCCESS for endpoint $endpointId")
+-                } else if (update.status == PayloadTransferUpdate.Status.FAILURE) {
+-                    AppLog.e("NearbyManager: Payload transfer FAILURE for endpoint $endpointId")
+-                    // Only worth explaining while the tunnel was still being built. A failure after the
+-                    // session has run is just the stream ending with it.
+-                    //
+-                    // The test is whether the inbound half ever attached, which is what "built" means
+-                    // here. Asking instead whether the socket exists and nothing is pending inverted it:
+-                    // in the canonical failure -- socket built, phone never registered its stream -- both
+-                    // of those are false, so the one case this explanation was written for was the one
+-                    // case it stayed silent for. Asking whether anything is *pending* cannot work either,
+-                    // because a completed session has nothing pending too.
+-                    val tunnelIncomplete = activeNearbySocket?.inputStreamWrapper == null
+-                    if (tunnelIncomplete) {
+-                        describeTunnelFailure()?.let { AppLog.e("NearbyManager: $it") }
+-                    }
+-                }
+-            }
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
+index adf35f3..9fb7fc2 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
+@@ -49,7 +49,6 @@ import com.andrerinas.openheadunit.App
+ import com.andrerinas.openheadunit.R
+ import com.andrerinas.openheadunit.aap.AapProjectionActivity
+ import com.andrerinas.openheadunit.aap.AapService
+-import com.andrerinas.openheadunit.connection.wifi.modes.helper.NearbyManager
+ import com.andrerinas.openheadunit.connection.usb.UsbDeviceCompat
+ import com.andrerinas.openheadunit.connection.usb.UsbDeviceDiagnostics
+ import android.content.res.Configuration
+@@ -1838,11 +1837,6 @@ class HomeFragment : Fragment() {
+                     }
+                 } else false
+             }
+-            Settings.CONNECTION_TYPE_NEARBY -> {
+-                AppLog.i("Auto-connect: Last session was via Google Nearby. AapService will handle discovery.")
+-                // No manual connect(ip) needed, NearbyManager in AapService manages this automatically on start.
+-                true
+-            }
+             else -> false
+         }
+     }
+@@ -2169,9 +2163,6 @@ class HomeFragment : Fragment() {
+                         com.andrerinas.openheadunit.utils.ShareHotspotQrDialog.show(
+                             requireContext()
+                         )
+-                    } else if (strategy == HelperStrategy.NEARBY_DEVICES) {
+-                        // Nearby Devices — show live discovery dialog
+-                        showNearbyDeviceSelector()
+                     } else if (AapService.scanningState.value) {
+                         ToastUtils.showToast(requireContext(), getString(R.string.already_searching_phone), Toast.LENGTH_SHORT)
+                     } else {
+@@ -3294,111 +3285,6 @@ class HomeFragment : Fragment() {
+         }
+     }
+ 
+-    private fun showNearbyDeviceSelector() {
+-        // Ensure NearbyManager discovery is running via AapService
+-        ContextCompat.startForegroundService(requireContext(),
+-            Intent(requireContext(), AapService::class.java).apply {
+-                action = AapService.ACTION_START_WIRELESS_SCAN
+-            })
+-
+-        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_nearby_selection, null)
+-        val deviceListView = dialogView.findViewById<ListView>(R.id.deviceList)
+-        val searchingText = dialogView.findViewById<TextView>(R.id.searchingText)
+-        val connectionProgress = dialogView.findViewById<ProgressBar>(R.id.connectionProgress)
+-
+-        // Ensure the loading spinner is visible in both Light and Dark modes by forcing our brand color.
+-        val brandPrimary = ContextCompat.getColor(requireContext(), R.color.brand_primary)
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+-            connectionProgress.indeterminateTintList = ColorStateList.valueOf(brandPrimary)
+-            connectionProgress.indeterminateTintMode = android.graphics.PorterDuff.Mode.SRC_IN
+-        } else {
+-            @Suppress("DEPRECATION")
+-            connectionProgress.indeterminateDrawable?.setColorFilter(brandPrimary, android.graphics.PorterDuff.Mode.SRC_IN)
+-        }
+-
+-        // Custom adapter to handle rounded backgrounds like in USB/Network lists
+-        val listAdapter = object : ArrayAdapter<NearbyManager.DiscoveredEndpoint>(requireContext(), R.layout.list_item_nearby) {
+-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+-                val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.list_item_nearby, parent, false)
+-                val endpoint = getItem(position)
+-                view.findViewById<TextView>(R.id.deviceName).text = endpoint?.name ?: "Unknown"
+-
+-                // Apply rounded backgrounds based on position
+-                val isTop = position == 0
+-                val isBottom = position == count - 1
+-                val bgRes = when {
+-                    isTop && isBottom -> R.drawable.bg_setting_single
+-                    isTop -> R.drawable.bg_setting_top
+-                    isBottom -> R.drawable.bg_setting_bottom
+-                    else -> R.drawable.bg_setting_middle
+-                }
+-                view.setBackgroundResource(bgRes)
+-                return view
+-            }
+-        }
+-        deviceListView.adapter = listAdapter
+-
+-        var collectJob: Job? = null
+-
+-        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+-            .setTitle(getString(R.string.searching)) // Initial title
+-            .setView(dialogView)
+-            .setNegativeButton(R.string.cancel, null)
+-            .setOnDismissListener {
+-                collectJob?.cancel()
+-                if (activeDialog == it) activeDialog = null
+-            }
+-            .create()
+-
+-        activeDialog = dialog
+-
+-        deviceListView.setOnItemClickListener { _, _, which, _ ->
+-            val endpoints = NearbyManager.discoveredEndpoints.value
+-            if (which < endpoints.size) {
+-                val endpoint = endpoints[which]
+-                AppLog.i("HomeFragment: Selected Nearby device: ${endpoint.name} (${endpoint.id})")
+-
+-                // Hand off to the auto-connect overlay so the user gets the same
+-                // visual treatment as every other connection path. Pass the
+-                // endpoint name so the loading screen can show "Connecting to
+-                // <device>…" instead of the generic status text.
+-                val statusText = getString(R.string.connecting_to_nearby, endpoint.name)
+-                dialog.dismiss()
+-                (requireActivity() as? MainActivity)?.beginAutoConnect(
+-                    "manual Nearby select ${endpoint.name}",
+-                    MainActivity.ConnectionUiMode.OVERLAY,
+-                    statusText
+-                )
+-
+-                val intent = Intent(requireContext(), AapService::class.java).apply {
+-                    action = AapService.ACTION_NEARBY_CONNECT
+-                    putExtra(AapService.EXTRA_ENDPOINT_ID, endpoint.id)
+-                }
+-                ContextCompat.startForegroundService(requireContext(), intent)
+-            }
+-        }
+-
+-        dialog.show()
+-
+-        // Live-update the dialog list as endpoints are discovered
+-        collectJob = viewLifecycleOwner.lifecycleScope.launch {
+-            NearbyManager.discoveredEndpoints.collect { endpoints ->
+-                listAdapter.clear()
+-                listAdapter.addAll(endpoints)
+-                listAdapter.notifyDataSetChanged()
+-
+-                if (endpoints.isEmpty()) {
+-                    dialog.setTitle(getString(R.string.searching))
+-                    searchingText.visibility = View.GONE
+-                } else {
+-                    dialog.setTitle(getString(R.string.nearby_device_found))
+-                    searchingText.visibility = View.VISIBLE
+-                    searchingText.text = getString(R.string.select_nearby_device) + " (${endpoints.size})"
+-                }
+-            }
+-        }
+-    }
+-
+     companion object {
+         private const val STATE_PENDING_WIDGET_ID = "home_pending_widget_id"
+         private const val STATE_PENDING_WIDGET_PAGE = "home_pending_widget_page"
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
+index f95df78..f4b93bb 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
+@@ -1658,17 +1658,17 @@ class SettingsFragment : Fragment() {
+         // Sub-setting for Wireless Helper Strategy
+         if (pendingWifiConnectionMode == WifiLauncherMode.HELPER) {
+             val helperStrategies = resources.getStringArray(R.array.helper_strategies)
+-            val currentStrategyId = pendingHelperConnectionStrategy?.id ?: settings.helperConnectionStrategy.id
++            val currentStrategyIndex = HelperStrategy.entries.indexOf(pendingHelperConnectionStrategy ?: settings.helperConnectionStrategy)
+             items.add(SettingItem.SettingEntry(
+                 stableId = "helperStrategy",
+                 nameResId = R.string.helper_strategy_label,
+-                value = helperStrategies.getOrElse(currentStrategyId) { "" },
++                value = helperStrategies.getOrElse(currentStrategyIndex) { "" },
+                 helpResId = R.string.helper_strategy_help,
+                 onClick = {
+                     MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+                         .setTitle(R.string.helper_strategy_label)
+-                        .setSingleChoiceItems(helperStrategies, currentStrategyId) { dialog, which ->
+-                            pendingHelperConnectionStrategy = HelperStrategy.byIdOrDefault(which)
++                        .setSingleChoiceItems(helperStrategies, currentStrategyIndex) { dialog, which ->
++                            pendingHelperConnectionStrategy = HelperStrategy.entries[which]
+                             checkChanges()
+                             dialog.dismiss()
+                             updateSettingsList()
+diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+index 719e907..1a0aa7a 100644
+--- a/app/src/main/res/values-ar/strings.xml
++++ b/app/src/main/res/values-ar/strings.xml
+@@ -788,11 +788,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">ما دامت الشاشة الرئيسية ظاهرة وهذه الوحدة غير متصلة بأي شبكة WiFi، تطلب من Android بحثًا عن WiFi: فورًا، ثم كل 35 ثانية لمدة دقيقتين، ثم مرة كل دقيقة. وهكذا تنضم الوحدة إلى نقطة اتصال الهاتف أسرع. يسمح Android بأربع عمليات بحث في دقيقتين، ولا يسمح بأي منها في الخلفية.</string>
+ 
+     <string name="helper_strategy_label">طريقة اتصال المساعد</string>
+-    <string name="helper_strategy_help">يختار كيف يتشارك الهاتف وهذه الوحدة شبكة في وضع Wireless Helper. يستخدم «WiFi عادي» شبكة يتشاركها الطرفان أصلًا. ينشئ WiFi Direct رابطًا خاصًا. «الأجهزة القريبة» نسخة تجريبية. تنضم «نقطة اتصال الهاتف» إلى نقطة اتصال الهاتف. تجعل «نقطة اتصال الشاشة» هذه الوحدة نقطة الوصول. غيّره إذا لم يعثر الهاتف على هذه الوحدة.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi عادي (NSD)</item>
+         <item>WiFi مباشر (P2P)</item>
+-        <item>الأجهزة القريبة (Beta)</item>
+         <item>نقطة اتصال الهاتف (Host)</item>
+         <item>نقطة اتصال الشاشة (Passive)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-cs/strings.xml b/app/src/main/res/values-cs/strings.xml
+index 7e02ab6..50454f5 100644
+--- a/app/src/main/res/values-cs/strings.xml
++++ b/app/src/main/res/values-cs/strings.xml
+@@ -788,11 +788,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Dokud je zobrazená domovská obrazovka a tato jednotka není v žádné síti Wi-Fi, požádá Android o hledání Wi-Fi: hned, dvě minuty každých 35 sekund, pak jednou za minutu. Jednotka se tak dřív připojí k hotspotu telefonu. Android povoluje čtyři hledání za dvě minuty a na pozadí žádné.</string>
+ 
+     <string name="helper_strategy_label">Metoda připojení pomocníka</string>
+-    <string name="helper_strategy_help">Určuje, jak telefon a toto autorádio sdílejí síť v režimu Wireless Helper. Společná Wi-Fi používá síť, kterou už sdílejí oba. Wi-Fi Direct vytvoří soukromé spojení. Zařízení v okolí je beta. Hotspot telefonu se připojí k hotspotu telefonu. Hotspot autorádia udělá z tohoto autorádia přístupový bod. Změňte ho, když telefon toto autorádio nenajde.</string>
+     <string-array name="helper_strategies">
+         <item>Společná Wi-Fi (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+-        <item>Zařízení v okolí (Beta)</item>
+         <item>Hotspot telefonu (Host)</item>
+         <item>Hotspot autorádia (Pasivní)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index d6cb20e..cb0771a 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -854,11 +854,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Solange der Startbildschirm zu sehen ist und dieses Gerät mit keinem WLAN verbunden ist, bittet es Android um eine WLAN-Suche: sofort, zwei Minuten lang alle 35 Sekunden, danach einmal pro Minute. So verbindet sich das Gerät früher mit dem Hotspot des Handys. Android erlaubt vier Suchen in zwei Minuten und im Hintergrund keine.</string>
+ 
+     <string name="helper_strategy_label">Verbindungsmethode (Helper)</string>
+-    <string name="helper_strategy_help">Legt fest, wie Smartphone und dieses Gerät im Modus Wireless Helper ein Netzwerk teilen. Gemeinsames WLAN nutzt ein Netzwerk, in dem beide schon sind. WiFi Direct baut eine private Verbindung auf. Google Nearby ist eine Beta. Handy-Hotspot tritt dem Hotspot des Smartphones bei. Headunit-Hotspot macht dieses Gerät zum Zugangspunkt. Ändere es, wenn das Smartphone dieses Gerät nicht findet.</string>
+     <string-array name="helper_strategies">
+         <item>Gemeinsames WLAN (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Handy-Hotspot (Host)</item>
+         <item>Headunit-Hotspot (Passiv)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-es-rES/strings.xml b/app/src/main/res/values-es-rES/strings.xml
+index 2bd2ffc..1d3d489 100644
+--- a/app/src/main/res/values-es-rES/strings.xml
++++ b/app/src/main/res/values-es-rES/strings.xml
+@@ -789,11 +789,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Mientras se muestra la pantalla de inicio y esta unidad no está en ninguna red Wi-Fi, pide a Android una búsqueda de Wi-Fi: enseguida, cada 35 segundos durante dos minutos y luego una vez por minuto. Así la unidad se une antes a la zona Wi-Fi del teléfono. Android permite cuatro búsquedas en dos minutos y ninguna en segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estrategia de conexión (Helper)</string>
+-    <string name="helper_strategy_help">Elige cómo comparten red el móvil y esta unidad en el modo Wireless Helper. WiFi Común usa una red que ambos ya comparten. WiFi Direct crea un enlace privado. Dispositivos cercanos están en beta. Punto de acceso del móvil se une al punto de acceso del móvil. Punto de acceso de la radio convierte esta unidad en el punto de acceso. Cámbialo si el móvil no encuentra esta unidad.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Común (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Dispositivos cercanos (Beta)</item>
+         <item>Punto de acceso del móvil (Host)</item>
+         <item>Punto de acceso de la radio (Pasivo)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 6649033..11fdc64 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -789,11 +789,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Mientras se muestra la pantalla de inicio y esta unidad no está en ninguna red Wi-Fi, pide a Android una búsqueda de Wi-Fi: enseguida, cada 35 segundos durante dos minutos y luego una vez por minuto. Así la unidad se une antes a la zona Wi-Fi del teléfono. Android permite cuatro búsquedas en dos minutos y ninguna en segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estrategia de conexión del Helper</string>
+-    <string name="helper_strategy_help">Elige cómo comparten red el teléfono y esta unidad en el modo Wireless Helper. WiFi Común usa una red que ambos ya comparten. WiFi Direct crea un enlace privado. Dispositivos cercanos están en beta. Punto de acceso del teléfono se une al hotspot del teléfono. Punto de acceso de la radio convierte esta unidad en el punto de acceso. Cámbialo si el teléfono no encuentra esta unidad.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Común (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Dispositivos cercanos (Beta)</item>
+         <item>Punto de acceso del teléfono (Host)</item>
+         <item>Punto de acceso de la radio (Pasivo)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 664743b..9588b1c 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1170,11 +1170,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Tant que l’écran d’accueil est affiché et que cette unité n’est connectée à aucun Wi-Fi, elle demande à Android une recherche Wi-Fi : tout de suite, toutes les 35 secondes pendant deux minutes, puis une fois par minute. L’unité rejoint ainsi plus tôt le point d’accès du téléphone. Android autorise quatre recherches en deux minutes, et aucune en arrière-plan.</string>
+ 
+     <string name="helper_strategy_label">Stratégie de connexion de l\'assistant</string>
+-    <string name="helper_strategy_help">Choisit comment le téléphone et cet appareil partagent un réseau en mode Assistant sans fil. Wifi commun utilise un réseau déjà partagé par les deux. WiFi Direct crée une liaison privée. Google Nearby est en bêta. Point d\'accès du téléphone rejoint le point d\'accès du téléphone. Point d\'accès de l\'autoradio fait de cet appareil le point d\'accès. Changez-le si le téléphone ne trouve pas cet appareil.</string>
+     <string-array name="helper_strategies">
+         <item>Wifi commun (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Point d\'accès du téléphone (Hôte)</item>
+         <item>Point d\'accès de l\'autoradio (Passif)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 97c0979..9794c1b 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1408,11 +1408,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">जब तक होम स्क्रीन दिख रही है और यह यूनिट किसी वाई-फ़ाई नेटवर्क पर नहीं है, यह Android से वाई-फ़ाई खोज माँगती है: तुरंत, दो मिनट तक हर 35 सेकंड, फिर हर मिनट एक बार। इससे यूनिट फ़ोन के हॉटस्पॉट से जल्दी जुड़ती है। Android दो मिनट में चार खोज की अनुमति देता है, और बैकग्राउंड में एक भी नहीं।</string>
+ 
+     <string name="helper_strategy_label">हेल्पर कनेक्शन का तरीका</string>
+-    <string name="helper_strategy_help">तय करता है कि वायरलेस हेल्पर मोड में फ़ोन और यह यूनिट नेटवर्क कैसे साझा करें। सामान्य वाई-फ़ाई उस नेटवर्क का इस्तेमाल करता है जिस पर दोनों पहले से हैं। WiFi Direct निजी लिंक बनाता है। Google Nearby बीटा है। फ़ोन हॉटस्पॉट फ़ोन के हॉटस्पॉट से जुड़ता है। हेडयूनिट हॉटस्पॉट इस यूनिट को एक्सेस पॉइंट बनाता है। फ़ोन को यह यूनिट न मिले, तो इसे बदलें।</string>
+     <string-array name="helper_strategies">
+         <item>सामान्य वाई-फ़ाई (NSD)</item>
+         <item>वाई-फ़ाई डायरेक्ट (P2P)</item>
+-        <item>Google Nearby (बीटा)</item>
+         <item>फ़ोन हॉटस्पॉट (होस्ट)</item>
+         <item>हेडयूनिट हॉटस्पॉट (निष्क्रिय)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-hu/strings.xml b/app/src/main/res/values-hu/strings.xml
+index af598ad..8f92086 100644
+--- a/app/src/main/res/values-hu/strings.xml
++++ b/app/src/main/res/values-hu/strings.xml
+@@ -787,11 +787,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Amíg a kezdőképernyő látszik, és ez az egység nincs Wi-Fi hálózaton, Wi-Fi keresést kér az Androidtól: azonnal, két percig 35 másodpercenként, utána percenként egyszer. Így az egység hamarabb csatlakozik a telefon hotspotjához. Az Android két perc alatt négy keresést enged, a háttérben egyet sem.</string>
+ 
+     <string name="helper_strategy_label">Csatlakozási stratégia (Helper)</string>
+-    <string name="helper_strategy_help">Kiválasztja, hogyan osztozik a telefon és a fejegység hálózaton Wireless Helper módban. A Közös Wifi olyan hálózatot használ, amelyen mindkettő már osztozik. A WiFi Direct privát kapcsolatot hoz létre. A Közeli eszközök béta. A Telefon hotspot a telefon hotspotjához csatlakozik. A Fejegység hotspot a fejegységet teszi hozzáférési ponttá. Módosítsa, ha a telefon nem találja a fejegységet.</string>
+     <string-array name="helper_strategies">
+         <item>Közös Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Közeli eszközök (Beta)</item>
+         <item>Telefon hotspot (Host)</item>
+         <item>Fejegység hotspot (Passzív)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-in/strings.xml b/app/src/main/res/values-in/strings.xml
+index 040d234..efb7239 100644
+--- a/app/src/main/res/values-in/strings.xml
++++ b/app/src/main/res/values-in/strings.xml
+@@ -1410,11 +1410,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Selama layar utama tampil dan unit ini tidak berada di jaringan WiFi mana pun, unit meminta Android memindai WiFi: segera, setiap 35 detik selama dua menit, lalu sekali per menit. Dengan begitu unit lebih cepat bergabung ke hotspot ponsel. Android mengizinkan empat pemindaian dalam dua menit, dan tidak ada di latar belakang.</string>
+ 
+     <string name="helper_strategy_label">Strategi Koneksi Helper</string>
+-    <string name="helper_strategy_help">Memilih cara ponsel dan unit ini berbagi jaringan dalam mode Wireless Helper. Wi-Fi Umum memakai jaringan yang sudah dipakai keduanya. WiFi Direct membuat tautan privat. Google Nearby masih beta. Hotspot Ponsel bergabung ke hotspot ponsel. Hotspot Headunit menjadikan unit ini titik akses. Ubah jika ponsel tidak menemukan unit ini.</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi Umum (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Hotspot Ponsel (Host)</item>
+         <item>Hotspot Headunit (Pasif)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 52389a9..91d60cf 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -795,11 +795,9 @@
+     <string name="headunit_server_auto_wifi_scan_summary">Mentre la schermata Home è visibile e nessun WiFi è connesso.</string>
+     <string name="headunit_server_auto_wifi_scan_help">Mentre la schermata Home è visibile e questa unità non è su nessuna rete WiFi, chiede ad Android una ricerca WiFi: subito, ogni 35 secondi per due minuti, poi una volta al minuto. Così l’unità si collega prima all’hotspot del telefono. Android consente quattro ricerche in due minuti e nessuna in background.</string>
+     <string name="helper_strategy_label">Metodo di connessione (Helper)</string>
+-    <string name="helper_strategy_help">Sceglie come telefono e questa unità condividono una rete in modalità Wireless Helper. WiFi Comune usa una rete che entrambi condividono già. WiFi Direct crea un collegamento privato. Dispositivi nelle vicinanze sono in beta. Hotspot del telefono si unisce all\'hotspot del telefono. Hotspot dell\'unità rende questa unità il punto di accesso. Cambialo se il telefono non trova questa unità.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comune (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Dispositivi nelle vicinanze (Beta)</item>
+         <item>Hotspot Telefono (Host)</item>
+         <item>Hotspot Headunit (Passivo)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 698c36c..0ce2000 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -797,11 +797,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">ホーム画面の表示中に本機がどのWi-Fiネットワークにも接続していないと、AndroidにWi-Fiスキャンを依頼します：すぐに1回、2分間は35秒ごと、その後は1分ごと。これで本機はスマートフォンのテザリングに早く接続できます。Androidが許可するのは2分間に4回までで、バックグラウンドでは許可されません。</string>
+ 
+     <string name="helper_strategy_label">ヘルパーの接続方式</string>
+-    <string name="helper_strategy_help">Wireless Helper モードで、スマートフォンとこの機器がネットワークを共有する方法を選びます。共通 Wifi は、両方がすでに参加しているネットワークを使います。WiFi Direct は専用のリンクを作ります。周辺のデバイスはベータ版です。スマホのホットスポットは、スマートフォンのホットスポットに参加します。車載機のホットスポットは、この機器をアクセスポイントにします。スマートフォンがこの機器を見つけられないときに変更してください。</string>
+     <string-array name="helper_strategies">
+         <item>共通 Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>周辺のデバイス (ベータ)</item>
+         <item>スマホのホットスポット (ホスト)</item>
+         <item>車載機のホットスポット (パッシブ)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-ka/strings.xml b/app/src/main/res/values-ka/strings.xml
+index e42ad82..1ac5bb4 100644
+--- a/app/src/main/res/values-ka/strings.xml
++++ b/app/src/main/res/values-ka/strings.xml
+@@ -845,11 +845,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">სანამ მთავარი ეკრანი ჩანს და ეს მოწყობილობა არცერთ WiFi ქსელს არ უერთდება, ის Android-ს WiFi-ის სკანირებას სთხოვს: მაშინვე, ორი წუთის განმავლობაში ყოველ 35 წამში, შემდეგ წუთში ერთხელ. ასე მოწყობილობა ტელეფონის ჰოტსპოტს უფრო ადრე უერთდება. Android ორ წუთში ოთხ სკანირებას უშვებს, ფონურ რეჟიმში კი არცერთს.</string>
+ 
+     <string name="helper_strategy_label">დამხმარე კავშირის სტრატეგია</string>
+-    <string name="helper_strategy_help">ირჩევს, როგორ იზიარებენ ტელეფონი და ეს მოწყობილობა ქსელს Wireless Helper-ის რეჟიმში. „საერთო Wi-Fi“ იყენებს ქსელს, რომელშიც ორივე უკვე არის. WiFi Direct ქმნის კერძო კავშირს. Google Nearby ბეტაა. „ტელეფონის ჰოტსპოტი“ უერთდება ტელეფონის ჰოტსპოტს. „ჰედუნიტის ჰოტსპოტი“ ამ მოწყობილობას წვდომის წერტილად აქცევს. შეცვალეთ, თუ ტელეფონი ამ მოწყობილობას ვერ პოულობს.</string>
+     <string-array name="helper_strategies">
+         <item>საერთო Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>ტელეფონის ჰოტსპოტი (ჰოსტი)</item>
+         <item>მონიტორის ჰოტსპოტი (პასიური)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 8d5f0ad..9139d57 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -872,11 +872,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">홈 화면이 표시되고 이 기기가 어떤 Wi-Fi 네트워크에도 연결되지 않은 동안 Android에 Wi-Fi 검색을 요청합니다: 즉시, 2분 동안 35초마다, 그 후 1분마다. 그러면 기기가 휴대폰 핫스팟에 더 빨리 연결됩니다. Android는 2분에 4번까지 검색을 허용하며 백그라운드에서는 허용하지 않습니다.</string>
+ 
+     <string name="helper_strategy_label">Wireless Helper 연결 방식</string>
+-    <string name="helper_strategy_help">Wireless Helper 모드에서 휴대전화와 이 기기가 네트워크를 공유하는 방법을 선택합니다. 같은 Wi-Fi 네트워크는 둘 다 이미 사용하는 네트워크를 씁니다. Wi-Fi Direct는 전용 링크를 만듭니다. Google Nearby는 베타입니다. 휴대전화 핫스팟은 휴대전화의 핫스팟에 연결합니다. 헤드유닛 핫스팟은 이 기기를 액세스 포인트로 만듭니다. 휴대전화가 이 기기를 찾지 못하면 변경하세요.</string>
+     <string-array name="helper_strategies">
+     <item>같은 Wi-Fi 네트워크(NSD)</item>
+         <item>Wi-Fi Direct(P2P)</item>
+-        <item>Google Nearby(베타)</item>
+         <item>휴대전화 핫스팟(호스트)</item>
+         <item>헤드유닛 핫스팟(연결 대기)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-nl/strings.xml b/app/src/main/res/values-nl/strings.xml
+index 77a9611..2c18ac4 100644
+--- a/app/src/main/res/values-nl/strings.xml
++++ b/app/src/main/res/values-nl/strings.xml
+@@ -788,11 +788,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Zolang het startscherm zichtbaar is en deze unit op geen enkel wifinetwerk zit, vraagt hij Android om een wifiscan: meteen, twee minuten lang elke 35 seconden, daarna eens per minuut. Zo maakt de unit eerder verbinding met de hotspot van de telefoon. Android staat vier scans in twee minuten toe, en geen op de achtergrond.</string>
+ 
+     <string name="helper_strategy_label">Verbindingsmethode (Helper)</string>
+-    <string name="helper_strategy_help">Bepaalt hoe de telefoon en dit apparaat een netwerk delen in de modus Wireless Helper. Gemeenschappelijke WiFi gebruikt een netwerk dat beide al delen. WiFi Direct maakt een privéverbinding. Apparaten in de buurt zitten in bèta. Telefoon-hotspot maakt verbinding met de hotspot van de telefoon. Headunit-hotspot maakt dit apparaat het toegangspunt. Wijzig dit als de telefoon dit apparaat niet vindt.</string>
+     <string-array name="helper_strategies">
+         <item>Gemeenschappelijke WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Apparaten in de buurt (Beta)</item>
+         <item>Telefoon-hotspot (Host)</item>
+         <item>Headunit-hotspot (Passief)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 56102ac..3ec176f 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -789,11 +789,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Gdy ekran główny jest widoczny, a ta jednostka nie jest w żadnej sieci WiFi, prosi Androida o skanowanie WiFi: od razu, co 35 sekund przez dwie minuty, potem raz na minutę. Dzięki temu jednostka szybciej łączy się z hotspotem telefonu. Android pozwala na cztery skanowania w dwie minuty i żadnego w tle.</string>
+ 
+     <string name="helper_strategy_label">Metoda połączenia (Helper)</string>
+-    <string name="helper_strategy_help">Wybiera, jak telefon i ta stacja dzielą sieć w trybie Wireless Helper. Wspólne Wi-Fi używa sieci, w której są już oba urządzenia. Wi-Fi Direct tworzy prywatne łącze. Urządzenia w pobliżu są w wersji beta. Hotspot telefonu łączy z hotspotem telefonu. Hotspot stacji czyni tę stację punktem dostępu. Zmień go, gdy telefon nie znajduje tej stacji.</string>
+     <string-array name="helper_strategies">
+         <item>Wspólne WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Urządzenia w pobliżu (Beta)</item>
+         <item>Hotspot telefonu (Host)</item>
+         <item>Hotspot radia (Pasywny)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index 7cf5a06..ab4c77a 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -823,11 +823,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Enquanto a tela inicial é exibida e esta unidade não está em nenhuma rede WiFi, ela pede ao Android uma busca de WiFi: na hora, a cada 35 segundos por dois minutos e depois uma vez por minuto. Assim a unidade entra antes no hotspot do celular. O Android permite quatro buscas em dois minutos e nenhuma em segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Método de conexão (Helper)</string>
+-    <string name="helper_strategy_help">Define como o celular e esta unidade compartilham uma rede no modo Wireless Helper. WiFi Comum usa uma rede que os dois já compartilham. WiFi Direct cria um link privado. Dispositivos próximos são beta. Roteador do celular entra no hotspot do celular. Roteador da multimídia faz desta unidade o ponto de acesso. Mude se o celular não encontrar esta unidade.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comum (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Dispositivos próximos (Beta)</item>
+         <item>Roteador do celular (Host)</item>
+         <item>Roteador da multimídia (Passivo)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-pt-rPT/strings.xml b/app/src/main/res/values-pt-rPT/strings.xml
+index e9dca48..a3c5000 100644
+--- a/app/src/main/res/values-pt-rPT/strings.xml
++++ b/app/src/main/res/values-pt-rPT/strings.xml
+@@ -1410,11 +1410,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Enquanto o ecrã inicial é mostrado e esta unidade não está em nenhuma rede Wi-Fi, pede ao Android uma pesquisa de Wi-Fi: de imediato, a cada 35 segundos durante dois minutos e depois uma vez por minuto. Assim a unidade liga-se mais cedo à zona Wi-Fi do telemóvel. O Android permite quatro pesquisas em dois minutos e nenhuma em segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estratégia de ligação Helper</string>
+-    <string name="helper_strategy_help">Define como o telemóvel e esta unidade partilham uma rede no modo Wireless Helper. Wi-Fi comum usa uma rede que ambos já partilham. WiFi Direct cria uma ligação privada. Google Nearby é beta. Hotspot do telemóvel entra no hotspot do telemóvel. Hotspot da unidade faz desta unidade o ponto de acesso. Altere se o telemóvel não encontrar esta unidade.</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi comum (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Hotspot do telemóvel (Host)</item>
+         <item>Hotspot da unidade (Passivo)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-ro/strings.xml b/app/src/main/res/values-ro/strings.xml
+index a2ec303..98a879f 100644
+--- a/app/src/main/res/values-ro/strings.xml
++++ b/app/src/main/res/values-ro/strings.xml
+@@ -789,11 +789,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Cât timp ecranul principal este afișat și această unitate nu este în nicio rețea WiFi, cere Android o căutare WiFi: imediat, la fiecare 35 de secunde timp de două minute, apoi o dată pe minut. Astfel unitatea se conectează mai devreme la hotspotul telefonului. Android permite patru căutări în două minute și niciuna în fundal.</string>
+ 
+     <string name="helper_strategy_label">Metoda de conectare Helper</string>
+-    <string name="helper_strategy_help">Alege cum împart telefonul și această unitate o rețea în modul Wireless Helper. WiFi Comun folosește o rețea pe care ambele o au deja. WiFi Direct creează o legătură privată. Dispozitive în apropiere sunt în beta. Hotspot telefon se alătură hotspotului telefonului. Hotspot unitate face din această unitate punctul de acces. Schimbă-l dacă telefonul nu găsește această unitate.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comun (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Dispozitive în apropiere (Beta)</item>
+         <item>Hotspot telefon (Host)</item>
+         <item>Hotspot unitate (Pasiv)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index ae2f35a..c3f2088 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -847,11 +847,9 @@ Open Headunit предоставляется «как есть» без каки
+     <string name="headunit_server_auto_wifi_scan_help">Пока открыт главный экран и устройство не подключено ни к одной сети Wi‑Fi, оно просит Android выполнить поиск Wi‑Fi: сразу, каждые 35 секунд в течение двух минут, затем раз в минуту. Так устройство раньше подключается к точке доступа телефона. Android разрешает четыре поиска за две минуты и ни одного в фоне.</string>
+ 
+     <string name="helper_strategy_label">Метод подключения (Helper)</string>
+-    <string name="helper_strategy_help">Выбирает, как телефон и это устройство делят сеть в режиме Wireless Helper. «Общий Wi-Fi» использует сеть, в которой уже находятся оба. Wi-Fi Direct создаёт частное соединение. Google Nearby находится в бета-версии. «Точка доступа телефона» подключается к точке доступа телефона. «Точка доступа головного устройства» делает это устройство точкой доступа. Смените способ, если телефон не находит это устройство.</string>
+     <string-array name="helper_strategies">
+         <item>Общий Wi‑Fi (NSD)</item>
+         <item>Wi‑Fi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Точка доступа телефона (Host)</item>
+         <item>Точка доступа головного устройства (пассивная)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 1e3cbd9..0a3326d 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1410,11 +1410,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">ขณะที่หน้าหลักแสดงอยู่และเครื่องนี้ไม่ได้อยู่บนเครือข่าย Wi-Fi ใด เครื่องจะขอให้ Android สแกน Wi-Fi: ทันที ทุก 35 วินาทีเป็นเวลาสองนาที จากนั้นนาทีละครั้ง เครื่องจึงเชื่อมต่อกับฮอตสปอตของโทรศัพท์ได้เร็วขึ้น Android อนุญาตให้สแกนสี่ครั้งในสองนาที และไม่อนุญาตในเบื้องหลัง</string>
+ 
+     <string name="helper_strategy_label">วิธีเชื่อมต่อของ Helper</string>
+-    <string name="helper_strategy_help">เลือกวิธีที่โทรศัพท์และเครื่องนี้ใช้เครือข่ายร่วมกันในโหมด Wireless Helper Wi-Fi ทั่วไปใช้เครือข่ายที่ทั้งสองเครื่องอยู่แล้ว WiFi Direct สร้างการเชื่อมต่อส่วนตัว Google Nearby เป็นรุ่นเบต้า ฮอตสปอตโทรศัพท์เข้าร่วมฮอตสปอตของโทรศัพท์ ฮอตสปอตเฮดยูนิตทำให้เครื่องนี้เป็นจุดเชื่อมต่อ เปลี่ยนเมื่อโทรศัพท์หาเครื่องนี้ไม่พบ</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi ทั่วไป (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+-        <item>Google Nearby (เบต้า)</item>
+         <item>ฮอตสปอตโทรศัพท์ (Host)</item>
+         <item>ฮอตสปอตเฮดยูนิต (Passive)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index c70274b..e691f4b 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -791,11 +791,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Ana ekran açıkken ve bu ünite hiçbir WiFi ağına bağlı değilken Android’den WiFi taraması ister: hemen, iki dakika boyunca 35 saniyede bir, sonra dakikada bir. Böylece ünite telefonun erişim noktasına daha erken bağlanır. Android iki dakikada dört taramaya izin verir, arka planda hiç izin vermez.</string>
+ 
+     <string name="helper_strategy_label">Yardımcı Bağlantı Stratejisi</string>
+-    <string name="helper_strategy_help">Kablosuz Yardımcı modunda telefonun ve bu ünitenin bir ağı nasıl paylaşacağını seçer. Ortak Wifi, ikisinin de zaten paylaştığı bir ağı kullanır. WiFi Direct özel bir bağlantı kurar. Google Yakındakiler beta sürümündedir. Telefon Erişim Noktası, telefonun hotspot\'una katılır. Multimedya Sistemi Erişim Noktası, bu üniteyi erişim noktası yapar. Telefon bu üniteyi bulamıyorsa değiştirin.</string>
+     <string-array name="helper_strategies">
+         <item>Ortak Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Yakındakiler (Beta)</item>
+         <item>Telefon Erişim Noktası (Host)</item>
+         <item>Multimedya Sistemi Erişim Noktası (Passive)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-uk/strings.xml b/app/src/main/res/values-uk/strings.xml
+index 4d2b36f..8a9d933 100644
+--- a/app/src/main/res/values-uk/strings.xml
++++ b/app/src/main/res/values-uk/strings.xml
+@@ -817,11 +817,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Поки відкрито головний екран і пристрій не підключено до жодної мережі Wi-Fi, він просить Android виконати пошук Wi-Fi: одразу, кожні 35 секунд протягом двох хвилин, потім раз на хвилину. Так пристрій раніше підключається до точки доступу телефона. Android дозволяє чотири пошуки за дві хвилини і жодного у фоні.</string>
+ 
+     <string name="helper_strategy_label">Метод підключення (Helper)</string>
+-    <string name="helper_strategy_help">Обирає, як телефон і цей пристрій ділять мережу в режимі Wireless Helper. «Спільний Wi-Fi» використовує мережу, у якій уже є обидва. Wi-Fi Direct створює приватне з\'єднання. «Пристрої поруч» перебувають в бета-версії. «Точка доступу телефона» приєднується до точки доступу телефона. «Точка доступу магнітоли» робить цей пристрій точкою доступу. Змініть спосіб, якщо телефон не знаходить цей пристрій.</string>
+     <string-array name="helper_strategies">
+         <item>Спільний WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Пристрої поруч (Beta)</item>
+         <item>Точка доступу телефону (Host)</item>
+         <item>Точка доступу магнітоли (Пасивний)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index b5892b9..df164ec 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -814,11 +814,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">Khi màn hình chính đang hiện và máy này không ở mạng WiFi nào, máy sẽ nhờ Android quét WiFi: ngay lập tức, mỗi 35 giây trong hai phút, sau đó mỗi phút một lần. Nhờ vậy máy kết nối vào điểm phát của điện thoại sớm hơn. Android cho phép bốn lần quét trong hai phút và không cho phép khi chạy nền.</string>
+ 
+     <string name="helper_strategy_label">Chiến lược kết nối Helper</string>
+-    <string name="helper_strategy_help">Chọn cách điện thoại và thiết bị này dùng chung mạng ở chế độ Wireless Helper. WiFi chung dùng mạng mà cả hai đã có. WiFi Direct tạo liên kết riêng. Google Nearby đang ở bản beta. Hotspot điện thoại tham gia điểm phát của điện thoại. Hotspot Headunit biến thiết bị này thành điểm truy cập. Hãy đổi khi điện thoại không tìm thấy thiết bị này.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi chung (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Hotspot điện thoại (Chủ)</item>
+         <item>Hotspot Headunit (Bị động)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 055521f..7063dfc 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -788,11 +788,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">主屏幕显示中且本机未连接任何 WLAN 网络时，会请求 Android 扫描 WLAN：立即一次，两分钟内每 35 秒一次，之后每分钟一次。这样本机能更快连上手机热点。Android 允许两分钟内扫描四次，后台不允许扫描。</string>
+ 
+     <string name="helper_strategy_label">助手连接策略</string>
+-    <string name="helper_strategy_help">选择在唤醒助手模式下手机与本车机如何共用网络。“普通 Wifi”使用双方已共用的网络。WiFi Direct 建立专用链路。“搜索附近设备”为测试版。“手机热点”加入手机的热点。“车机热点”将本车机作为接入点。手机找不到本车机时再更改。</string>
+     <string-array name="helper_strategies">
+         <item>普通 Wifi (NSD)</item>
+         <item>WiFi 直连 (P2P)</item>
+-        <item>搜索附近设备 (Beta)</item>
+         <item>手机热点 (Host)</item>
+         <item>车机热点 (Passive)</item>
+     </string-array>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 0090b19..45c14d5 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -788,11 +788,9 @@
+     <string name="headunit_server_auto_wifi_scan_help">主畫面顯示中且本機未連上任何 Wi-Fi 網路時，會請 Android 掃描 Wi-Fi：立即一次，兩分鐘內每 35 秒一次，之後每分鐘一次。這樣本機能更快連上手機熱點。Android 允許兩分鐘內掃描四次，背景執行時不允許掃描。</string>
+ 
+     <string name="helper_strategy_label">Helper 連線策略</string>
+-    <string name="helper_strategy_help">選擇在 Wireless Helper 模式下手機與本車機如何共用網路。「普通 Wifi」會使用雙方已共用的網路。WiFi Direct 會建立專用連結。「搜尋附近裝置」為測試版。「手機熱點」會加入手機的熱點。「車機熱點」會讓本車機成為存取點。手機找不到本車機時再變更。</string>
+     <string-array name="helper_strategies">
+         <item>普通 Wifi (NSD)</item>
+         <item>WiFi 直連 (P2P)</item>
+-        <item>搜尋附近裝置 (Beta)</item>
+         <item>手機熱點 (Host)</item>
+         <item>車機熱點 (Passive)</item>
+     </string-array>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 6b2af96..1e18e42 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1571,11 +1571,10 @@
+     <string name="headunit_server_auto_wifi_scan_help">While the home screen is shown and this unit is on no WiFi network, it asks Android for a WiFi scan: at once, every 35 seconds for two minutes, then once a minute. The unit then joins the phone’s hotspot sooner. Android allows four scans in two minutes, and none in the background.</string>
+ 
+     <string name="helper_strategy_label">Helper Connection Strategy</string>
+-    <string name="helper_strategy_help">Chooses how the phone and this unit share a network in Wireless Helper mode. Common WiFi uses a network both already share. WiFi Direct makes a private link. Google Nearby is a beta. Phone Hotspot joins the phone\'s hotspot. Headunit Hotspot makes this unit the access point. Change it when the phone does not find this unit.</string>
++    <string name="helper_strategy_help">Chooses how the phone and this unit share a network in Wireless Helper mode. Common WiFi uses a network both already share. WiFi Direct makes a private link. Phone Hotspot joins the phone\'s hotspot. Headunit Hotspot makes this unit the access point. Change it when the phone does not find this unit.</string>
+     <string-array name="helper_strategies">
+         <item>Common Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+-        <item>Google Nearby (Beta)</item>
+         <item>Phone Hotspot (Host)</item>
+         <item>Headunit Hotspot (Passive)</item>
+     </string-array>
+diff --git a/app/src/test/AndroidManifest.xml b/app/src/test/AndroidManifest.xml
+index 474ebe3..a2335c5 100644
+--- a/app/src/test/AndroidManifest.xml
++++ b/app/src/test/AndroidManifest.xml
+@@ -8,7 +8,6 @@
+         for the github flavor. Repeat them here, for the test manifest only.
+     -->
+     <uses-sdk tools:overrideLibrary="
+-        com.google.android.gms.nearby, com.google.android.gms.base, com.google.android.gms.tasks, com.google.android.gms.common,
+         rikka.shizuku.provider, rikka.shizuku.api, rikka.shizuku.shared, rikka.shizuku.aidl, com.topjohnwu.superuser,
+         androidx.test.monitor, androidx.test.espresso.idling.resource" />
+ 
+diff --git a/app/src/test/host-connection/WirelessCleanupFixture.kt b/app/src/test/host-connection/WirelessCleanupFixture.kt
+index 7c93161..66fe2bd 100644
+--- a/app/src/test/host-connection/WirelessCleanupFixture.kt
++++ b/app/src/test/host-connection/WirelessCleanupFixture.kt
+@@ -94,14 +94,12 @@ class Settings {
+     val autoEnableHotspot=false; val useSystemHotspot=false; var hotspotTeardownProvenUnsafe=false
+     var lastConnectionType=""
+     fun showsWifi() = true
+-    companion object { const val CONNECTION_TYPE_USB="usb"; const val CONNECTION_TYPE_NEARBY="nearby" }
++    companion object { const val CONNECTION_TYPE_USB="usb" }
+ }
+ open class WifiLauncher {
+     open fun hasWifiDirect() = true
+ }
+-class NearbyManager { fun restartForSettings(untilMs: Long) { did.add("nearby") } }
+ class WifiLauncherHelper : WifiLauncher() {
+-    val nearbyManager: NearbyManager? = NearbyManager()
+     fun refreshAfterSettingsRestart() { did.add("helper") }
+ }
+ class WifiLauncherNative : WifiLauncher() {
+@@ -367,10 +365,9 @@ fun main() {
+         serviceScope.cancel()
+     }
+     // Every other route starts at once.
+-    for (route in listOf("usb", "nearby", "native", "selfStart", "helper")) Service().apply {
++    for (route in listOf("usb", "native", "selfStart", "helper")) Service().apply {
+         when (route) {
+             "usb" -> settings.lastConnectionType=Settings.CONNECTION_TYPE_USB
+-            "nearby" -> { settings.lastConnectionType=Settings.CONNECTION_TYPE_NEARBY; wifiLauncherManager.active=WifiLauncherHelper() }
+             "helper" -> { wifiLauncherManager.activeMode=WifiLauncherMode.AUTO; wifiLauncherManager.active=WifiLauncherHelper() }
+         }
+         end(saved(loopback=route=="selfStart", endpoint=null))
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+index 1db862f..fa617c5 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+@@ -361,17 +361,6 @@ class AutomationCommandPolicyTest {
+         )
+     }
+ 
+-    @Test
+-    fun `nearby connect needs an endpoint`() {
+-        assertTrue(single(HeadUnitCommand.ACTION_NEARBY_CONNECT) is AutomationCommandPolicy.Effect.Refuse)
+-        assertEquals(
+-            AutomationCommandPolicy.Effect.StartService(
+-                AapService.ACTION_NEARBY_CONNECT,
+-                stringExtras = mapOf(AapService.EXTRA_ENDPOINT_ID to "ABCD")
+-            ),
+-            single(HeadUnitCommand.ACTION_NEARBY_CONNECT, mapOf(HeadUnitCommand.EXTRA_ENDPOINT_ID to "ABCD"))
+-        )
+-    }
+ 
+     @Test
+     fun `settings import needs json or a path`() {
+@@ -493,7 +482,7 @@ class AutomationCommandPolicyTest {
+         HeadUnitCommand.ACTION_START_WIRELESS_SCAN, HeadUnitCommand.ACTION_NATIVE_AA_POKE,
+         HeadUnitCommand.ACTION_END_SESSION_STAY_ARMED,
+         HeadUnitCommand.ACTION_NATIVE_AA_CANCEL_POKE,
+-        HeadUnitCommand.ACTION_NEARBY_CONNECT, HeadUnitCommand.ACTION_CHECK_USB,
++        HeadUnitCommand.ACTION_CHECK_USB,
+         HeadUnitCommand.ACTION_REFRESH_SENSORS, HeadUnitCommand.ACTION_RESTART_AUDIO,
+         HeadUnitCommand.ACTION_RAISE_PROJECTION, HeadUnitCommand.LEGACY_ACTION_REFRESH_SENSORS,
+         HeadUnitCommand.LEGACY_ACTION_RESTART_AUDIO, HeadUnitCommand.LEGACY_ACTION_RAISE_PROJECTION,
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/UserExitHotspotPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/UserExitHotspotPolicyTest.kt
+index b812bef..1c4db96 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/UserExitHotspotPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/UserExitHotspotPolicyTest.kt
+@@ -11,7 +11,7 @@ class UserExitHotspotPolicyTest {
+ 
+     private fun exit(
+         mode: WifiLauncherMode,
+-        helperStrategy: HelperStrategy = HelperStrategy.NEARBY_DEVICES,
++        helperStrategy: HelperStrategy = HelperStrategy.COMMON_WIFI,
+         nativeStrategy: NativeStrategy = NativeStrategy.WIFI_DIRECT,
+         autoEnableHotspot: Boolean = true,
+         teardownProvenUnsafe: Boolean = false,
+@@ -97,7 +97,7 @@ class UserExitHotspotPolicyTest {
+ 
+     @Test
+     fun `the helper's other strategies and the server mode are left alone`() {
+-        for (strategy in listOf(HelperStrategy.COMMON_WIFI, HelperStrategy.NEARBY_DEVICES, HelperStrategy.PHONE_HOTSPOT)) {
++        for (strategy in listOf(HelperStrategy.COMMON_WIFI, HelperStrategy.PHONE_HOTSPOT)) {
+             assertEquals(
+                 "helper strategy $strategy hosts no access point",
+                 HotspotExitAction.NONE,
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/WirelessRearmPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/WirelessRearmPolicyTest.kt
+index 02cc1ed..2431b4c 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/WirelessRearmPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/WirelessRearmPolicyTest.kt
+@@ -10,7 +10,7 @@ class WirelessRearmPolicyTest {
+ 
+     private fun config(
+         mode: WifiLauncherMode = WifiLauncherMode.NATIVE,
+-        helper: HelperStrategy = HelperStrategy.NEARBY_DEVICES,
++        helper: HelperStrategy = HelperStrategy.COMMON_WIFI,
+         native: NativeStrategy = NativeStrategy.WIFI_DIRECT,
+         systemHotspot: Boolean = false,
+         bluetoothService: String = "bluetooth_manager",
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyDiscoveryFailureTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyDiscoveryFailureTest.kt
+deleted file mode 100644
+index 9e3cdc4..0000000
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyDiscoveryFailureTest.kt
++++ /dev/null
+@@ -1,61 +0,0 @@
+-package com.andrerinas.openheadunit.connection.wifi.modes.helper
+-
+-import android.content.Context
+-import com.andrerinas.openheadunit.utils.Settings
+-import com.google.android.gms.nearby.Nearby
+-import com.google.android.gms.nearby.connection.*
+-import com.google.android.gms.tasks.OnFailureListener
+-import com.google.android.gms.tasks.Task
+-import kotlinx.coroutines.*
+-import org.junit.Test
+-import org.mockito.Mockito
+-import org.mockito.kotlin.*
+-
+-class NearbyDiscoveryFailureTest {
+-    private lateinit var permissions: org.mockito.MockedStatic<androidx.core.content.ContextCompat>
+-    private lateinit var clock: org.mockito.MockedStatic<android.os.SystemClock>
+-    @org.junit.Before fun stubAndroid() {
+-        permissions = Mockito.mockStatic(androidx.core.content.ContextCompat::class.java)
+-        clock = Mockito.mockStatic(android.os.SystemClock::class.java)
+-    }
+-    @org.junit.After fun restoreAndroid() { clock.close(); permissions.close() }
+-
+-    @Test fun failedRequestKeepsDiscoveryAndAcceptsAnotherEndpoint() {
+-        val context = mock<Context>()
+-        val client = mock<ConnectionsClient>()
+-        val discoveryTask = mock<Task<Void>>()
+-        val requestTask = mock<Task<Void>>()
+-        whenever(discoveryTask.addOnSuccessListener(any())).thenReturn(discoveryTask)
+-        whenever(discoveryTask.addOnFailureListener(any())).thenReturn(discoveryTask)
+-        whenever(requestTask.addOnFailureListener(any())).thenReturn(requestTask)
+-        whenever(client.startDiscovery(any(), any(), any())).thenReturn(discoveryTask)
+-        whenever(client.requestConnection(anyOrNull<String>(), any(), any())).thenReturn(requestTask)
+-        val info = mock<DiscoveredEndpointInfo>()
+-        whenever(info.endpointName).thenReturn("phone")
+-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+-        Mockito.mockStatic(Nearby::class.java).use { nearby ->
+-            nearby.`when`<ConnectionsClient> { Nearby.getConnectionsClient(context) }.thenReturn(client)
+-            Mockito.mockConstruction(Settings::class.java) { settings, _ ->
+-                whenever(settings.autoConnectLastSession).thenReturn(true)
+-                whenever(settings.lastNearbyDeviceName).thenReturn("phone")
+-            }.use {
+-                val manager = NearbyManager(context, scope) { _, _ -> error("no tunnel yet") }
+-                try {
+-                    manager.start()
+-                    val discoveries = argumentCaptor<EndpointDiscoveryCallback>()
+-                    verify(client).startDiscovery(any(), discoveries.capture(), any())
+-                    discoveries.firstValue.onEndpointFound("first", info)
+-                    val failures = argumentCaptor<OnFailureListener>()
+-                    verify(requestTask).addOnFailureListener(failures.capture())
+-                    failures.firstValue.onFailure(Exception("request failed"))
+-                    verify(client, never()).stopDiscovery()
+-                    discoveries.firstValue.onEndpointFound("second", info)
+-                    verify(client).requestConnection(anyOrNull<String>(), eq("second"), any())
+-                } finally {
+-                    manager.stop()
+-                    scope.cancel()
+-                }
+-            }
+-        }
+-    }
+-}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyHandoffLifecycleTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyHandoffLifecycleTest.kt
+deleted file mode 100644
+index 849fc94..0000000
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbyHandoffLifecycleTest.kt
++++ /dev/null
+@@ -1,81 +0,0 @@
+-package com.andrerinas.openheadunit.connection.wifi.modes.helper
+-
+-import android.content.Context
+-import com.andrerinas.openheadunit.connection.*
+-import com.andrerinas.openheadunit.connection.ConnectionPriorityPolicy.Tier
+-import com.andrerinas.openheadunit.connection.ConnectionPriorityPolicy.Owner
+-import com.andrerinas.openheadunit.connection.projection.ProjectionConnection
+-import com.andrerinas.openheadunit.utils.Settings
+-import com.google.android.gms.nearby.connection.ConnectionsClient
+-import com.google.android.gms.tasks.Task
+-import kotlinx.coroutines.*
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import org.junit.Assert.*
+-import org.junit.Test
+-import org.mockito.Mockito
+-import org.mockito.kotlin.*
+-import java.io.ByteArrayInputStream
+-import java.io.ByteArrayOutputStream
+-import java.net.Socket
+-
+-class NearbyHandoffLifecycleTest {
+-    private fun field(target: Any, name: String, value: Any?) = target.javaClass.getDeclaredField(name)
+-        .apply { isAccessible = true }.set(target, value)
+-    private fun get(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name)
+-        .apply { isAccessible = true }.get(target)
+-
+-    @Test fun `same-owner claim replacement rejects handoff and retires Nearby without touching new session`() = runBlocking<Unit> {
+-        val clock = ConnectionArbiter.clock
+-        ConnectionArbiter.reset(); ConnectionArbiter.clock = { 1000L }; ConnectionArbiter.actions = null
+-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+-        val client = mock<ConnectionsClient>()
+-        val context = mock<Context>()
+-        val comm = mock<CommManager>(defaultAnswer = Mockito.CALLS_REAL_METHODS)
+-        val state = MutableStateFlow<CommManager.ConnectionState>(CommManager.ConnectionState.Disconnected())
+-        val retirement = Job()
+-        field(comm, "context", context); field(comm, "_connectionState", state)
+-        field(comm, "transportLifecycleLock", Any())
+-        field(comm, "_disconnectJob", retirement)
+-        val nearby = mock<NearbyManager>(defaultAnswer = Mockito.CALLS_REAL_METHODS)
+-        val guard = NearbyAttemptGuard()
+-        val attempt = guard.begin("phone")
+-        val old = NearbySocket().apply {
+-            inputStreamWrapper = ByteArrayInputStream(byteArrayOf())
+-            outputStreamWrapper = ByteArrayOutputStream()
+-        }
+-        field(nearby, "attempts", guard); field(nearby, "connectionsClient", client)
+-        field(nearby, "lastQuality", java.util.concurrent.ConcurrentHashMap<String, Int>())
+-        field(nearby, "activeEndpointId", "phone"); field(nearby, "activeNearbySocket", old)
+-        field(nearby, "context", context); field(nearby, "scope", scope)
+-        val handoff: suspend (Socket, ConnectionAdmission) -> Unit = { socket, admission -> comm.connect(socket, admission = admission) }
+-        field(nearby, "onSocketReady", handoff)
+-        val claimed = CompletableDeferred<Unit>()
+-        val admission = ConnectionAdmission { action ->
+-            guard.run(attempt, action = action).also { claimed.complete(Unit) }
+-        }
+-        try {
+-            val job = async { nearby.handOverTunnel(attempt, old, admission) }
+-            claimed.await()
+-            val newer = requireNotNull(ConnectionArbiter.claim(Tier.WIRELESS_HANDSHAKE, Owner.WIRELESS_STACK, "server B"))
+-            val replacement = mock<ProjectionConnection>()
+-            field(comm, "_connection", replacement); state.value = CommManager.ConnectionState.Connected
+-            retirement.complete(); job.await()
+-            assertTrue(old.isClosed)
+-            assertNull(get(nearby, "activeEndpointId")); assertNull(get(nearby, "activeNearbySocket"))
+-            assertNull(get(nearby, "activePipes"))
+-            verify(client).disconnectFromEndpoint("phone")
+-            verify(replacement, never()).disconnect()
+-            assertSame(replacement, get(comm, "_connection")); assertTrue(ConnectionArbiter.holds(newer))
+-            val request = mock<Task<Void>>()
+-            whenever(request.addOnFailureListener(any())).thenReturn(request)
+-            whenever(client.requestConnection(anyOrNull<String>(), any(), any())).thenReturn(request)
+-            Mockito.mockConstruction(Settings::class.java).use {
+-                nearby.connectToEndpoint("phone")
+-                verify(client).requestConnection(anyOrNull<String>(), eq("phone"), any())
+-            }
+-        } finally {
+-            retirement.complete(); old.close(); scope.cancel()
+-            ConnectionArbiter.reset(); ConnectionArbiter.clock = clock
+-        }
+-    }
+-}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbySettingsRestartTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbySettingsRestartTest.kt
+deleted file mode 100644
+index b29ecfd..0000000
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/wifi/modes/helper/NearbySettingsRestartTest.kt
++++ /dev/null
+@@ -1,111 +0,0 @@
+-package com.andrerinas.openheadunit.connection.wifi.modes.helper
+-
+-import android.content.Context
+-import android.content.SharedPreferences
+-import com.google.android.gms.nearby.Nearby
+-import com.google.android.gms.nearby.connection.*
+-import com.google.android.gms.tasks.Task
+-import kotlinx.coroutines.*
+-import org.junit.Assert.*
+-import org.junit.Test
+-import org.mockito.ArgumentMatchers.*
+-import org.mockito.Mockito.*
+-
+-class NearbySettingsRestartTest {
+-    @Test fun `fallback preserves a pending endpoint and its bandwidth upgrade`() {
+-        for (connecting in listOf(false, true)) {
+-            val manager = mock(NearbyManager::class.java, CALLS_REAL_METHODS)
+-            NearbyManager::class.java.getDeclaredField("attempts").apply { isAccessible = true }.set(manager, NearbyAttemptGuard())
+-            NearbyManager::class.java.getDeclaredField("isConnecting").apply { isAccessible = true }.set(manager, connecting)
+-            NearbyManager::class.java.getDeclaredField("activeEndpointId").apply { isAccessible = true }
+-                .set(manager, if (connecting) null else "joining-phone")
+-            manager.resumeDiscoveryIfIdle()
+-            verify(manager, never()).start()
+-        }
+-        val idle = mock(NearbyManager::class.java, CALLS_REAL_METHODS)
+-        NearbyManager::class.java.getDeclaredField("attempts").apply { isAccessible = true }.set(idle, NearbyAttemptGuard())
+-        doNothing().`when`(idle).start()
+-        idle.resumeDiscoveryIfIdle()
+-        verify(idle).start()
+-    }
+-    @Test fun `explicit save cleans the old tunnel and retries only the rediscovered peer with auto connect off`() {
+-        val context = mock(Context::class.java)
+-        val prefs = mock(SharedPreferences::class.java)
+-        `when`(context.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs)
+-        `when`(prefs.getString(eq("last-nearby-device-name"), anyString())).thenReturn("Phone")
+-        val client = mock(ConnectionsClient::class.java)
+-        @Suppress("UNCHECKED_CAST")
+-        val task = mock(Task::class.java, RETURNS_SELF) as Task<Void>
+-        `when`(client.startDiscovery(anyString(), any(), any())).thenReturn(task)
+-        `when`(client.requestConnection(nullable(String::class.java), anyString(), any())).thenReturn(task)
+-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+-        mockStatic(androidx.core.content.ContextCompat::class.java).use {
+-        mockStatic(android.os.SystemClock::class.java).use {
+-        mockStatic(Nearby::class.java).use { nearby ->
+-            nearby.`when`<ConnectionsClient> { Nearby.getConnectionsClient(context) }.thenReturn(client)
+-            val manager = NearbyManager(context, scope) { _, _ -> }
+-            fun set(name: String, value: Any?) = NearbyManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
+-            val old = NearbySocket()
+-            set("activeEndpointId", "old-id")
+-            set("activeNearbySocket", old)
+-            manager.restartForSettings()
+-            assertTrue(old.isClosed)
+-            verify(client).disconnectFromEndpoint("old-id")
+-            val callback = org.mockito.ArgumentCaptor.forClass(EndpointDiscoveryCallback::class.java)
+-            verify(client).startDiscovery(anyString(), callback.capture(), any())
+-            val other = mock(DiscoveredEndpointInfo::class.java)
+-            `when`(other.endpointName).thenReturn("Other phone")
+-            callback.value.onEndpointFound("other-id", other)
+-            verify(client, never()).requestConnection(nullable(String::class.java), anyString(), any())
+-            val peer = mock(DiscoveredEndpointInfo::class.java)
+-            `when`(peer.endpointName).thenReturn("Phone")
+-            callback.value.onEndpointFound("new-id", peer)
+-            callback.value.onEndpointFound("new-id", peer)
+-            verify(client, times(1)).requestConnection(nullable(String::class.java), eq("new-id"), any())
+-            manager.stop()
+-        }
+-        }
+-        }
+-        scope.cancel()
+-    }
+-    @Test fun `expired preference obeys auto connect and lets another saved peer be considered`() {
+-        val context = mock(Context::class.java)
+-        val prefs = mock(SharedPreferences::class.java)
+-        `when`(context.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs)
+-        `when`(prefs.getString(eq("last-nearby-device-name"), anyString())).thenReturn("Phone")
+-        val client = mock(ConnectionsClient::class.java)
+-        @Suppress("UNCHECKED_CAST")
+-        val task = mock(Task::class.java, RETURNS_SELF) as Task<Void>
+-        `when`(client.startDiscovery(anyString(), any(), any())).thenReturn(task)
+-        `when`(client.requestConnection(nullable(String::class.java), anyString(), any())).thenReturn(task)
+-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+-        mockStatic(androidx.core.content.ContextCompat::class.java).use {
+-        mockStatic(android.os.SystemClock::class.java).use { clock ->
+-            var now = 100L
+-            clock.`when`<Long> { android.os.SystemClock.elapsedRealtime() }.thenAnswer { now }
+-        mockStatic(Nearby::class.java).use { nearby ->
+-            nearby.`when`<ConnectionsClient> { Nearby.getConnectionsClient(context) }.thenReturn(client)
+-            val manager = NearbyManager(context, scope) { _, _ -> }
+-            fun set(name: String, value: Any?) = NearbyManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
+-
+-            manager.restartForSettings(untilMs = 200L)
+-            val callback = org.mockito.ArgumentCaptor.forClass(EndpointDiscoveryCallback::class.java)
+-            verify(client).startDiscovery(anyString(), callback.capture(), any())
+-            val peer = mock(DiscoveredEndpointInfo::class.java)
+-            `when`(peer.endpointName).thenReturn("Phone")
+-            now = 200L
+-            callback.value.onEndpointFound("expired-peer", peer)
+-            verify(client, never()).requestConnection(nullable(String::class.java), anyString(), any())
+-            `when`(prefs.getBoolean(eq("auto-connect-last-session"), anyBoolean())).thenReturn(true)
+-            `when`(prefs.getString(eq("last-nearby-device-name"), anyString())).thenReturn("Other phone")
+-            val other = mock(DiscoveredEndpointInfo::class.java)
+-            `when`(other.endpointName).thenReturn("Other phone")
+-            callback.value.onEndpointFound("other-id", other)
+-            verify(client).requestConnection(nullable(String::class.java), eq("other-id"), any())
+-            manager.stop()
+-        }
+-        }
+-        }
+-        scope.cancel()
+-    }
+-}
+diff --git a/contract/README.md b/contract/README.md
+index 57e49f5..d7402fa 100644
+--- a/contract/README.md
++++ b/contract/README.md
+@@ -5,27 +5,24 @@ what the projection session is doing so a macro can react to it.
+ 
+ ## The one thing that trips everybody up
+ 
+-The **package** and the **action prefix** are different, on purpose:
++DriveHub uses the same package and action prefix. The receiver class retains the upstream namespace.
+ 
+ | | |
+ |---|---|
+-| package (applicationId) | `com.andrerinas.headunitrevived` |
+-| action prefix (namespace) | `com.andrerinas.openheadunit` |
++| package (applicationId) | `dev.drivehub` |
++| action prefix (application ID) | `dev.drivehub` |
+ 
+-The app kept its original Play Store listing when it was renamed, so the two never matched. Using
+-the wrong one silently does nothing — there is no error. Copy the lines below rather than typing
+-them.
+ 
+ ## Sending a command
+ 
+ Everything goes to one receiver:
+ 
+ ```
+-com.andrerinas.headunitrevived/com.andrerinas.openheadunit.automation.AutomationReceiver
++dev.drivehub/com.andrerinas.openheadunit.automation.AutomationReceiver
+ ```
+ 
+ **Tasker**: Action → Misc → Send Intent. Set *Target* to **Broadcast Receiver**, *Action* to the
+-action you want, *Package* to `com.andrerinas.headunitrevived`, *Class* to the receiver above.
++action you want, *Package* to `dev.drivehub`, *Class* to the receiver above.
+ Targeting a broadcast receiver is what lets this work without granting Tasker "Display over other
+ apps" — an activity target needs it on Android 10 and up.
+ 
+@@ -35,10 +32,10 @@ extras with explicit types; Tasker allows two.
+ **adb**:
+ 
+ ```bash
+-PKG=com.andrerinas.headunitrevived
++PKG=dev.drivehub
+ RX=$PKG/com.andrerinas.openheadunit.automation.AutomationReceiver
+ 
+-adb shell am broadcast -n $RX -a com.andrerinas.openheadunit.ACTION_QUERY_STATE
++adb shell am broadcast -n $RX -a dev.drivehub.ACTION_QUERY_STATE
+ ```
+ 
+ `am` sends ordered, so the reply comes back as JSON on the `data=` field. Tasker's Send Intent is
+@@ -48,7 +45,7 @@ not ordered and cannot read a reply — a Tasker task watches the session broadc
+ 
+ Open to any caller, like the steering-wheel key receivers already are.
+ 
+-| Action (prefix `com.andrerinas.openheadunit.`) | Extras | Does |
++| Action (prefix `dev.drivehub.`) | Extras | Does |
+ |---|---|---|
+ | `ACTION_CONNECT` | `ip`, `mac`, `device_name` (all optional), `no_ui` | With `ip`, opens a session to Android Auto's head unit server on 5277. Else with `mac` or `device_name`, wakes that paired phone for Native AA (a USB session in progress outranks the wake). Else checks USB. |
+ | `ACTION_DISCONNECT` | | Ends the session. |
+@@ -60,7 +57,6 @@ Open to any caller, like the steering-wheel key receivers already are.
+ | `ACTION_START_WIRELESS_SCAN` | | One discovery pass. |
+ | `ACTION_NATIVE_AA_POKE` | `mac` or `device_name` | Wakes a phone over Bluetooth. Native AA mode only. `extra_mac` is the older spelling of `mac`. |
+ | `ACTION_NATIVE_AA_CANCEL_POKE` | | Cancels a wake in progress, as the driver selector's Cancel does. Native AA mode only, and only on a build carrying driver selection. |
+-| `ACTION_NEARBY_CONNECT` | `extra_endpoint_id` | Connects a Google Nearby endpoint. |
+ | `ACTION_CHECK_USB` | | Re-checks the USB port. |
+ | `ACTION_REFRESH_SENSORS` | | Re-reads sensors. Also answers to `aap.action.REFRESH_SENSORS`. |
+ | `ACTION_RESTART_AUDIO` | | Restarts the audio pipeline. Also answers to `aap.action.RESTART_AUDIO`. |
+@@ -77,7 +73,7 @@ It applies to the next raise only, so an ordinary reconnect still comes to the f
+ options; without it these are refused and the reply says so. Connecting and disconnecting are
+ unaffected.
+ 
+-| Action (prefix `com.andrerinas.openheadunit.`) | Extras | Does |
++| Action (prefix `dev.drivehub.`) | Extras | Does |
+ |---|---|---|
+ | `ACTION_SET_SETTINGS` | `json` or `path` | Applies a settings backup. Same format the in-app export writes. |
+ | `ACTION_GET_SETTINGS` | `path` (optional) | Replies with the settings, or writes them to `path`. Credential-bearing keys are withheld; see below. |
+@@ -104,7 +100,7 @@ that needed it, and any app on the device can send these:
+ 
+ ## Reacting to the session
+ 
+-The app broadcasts `com.andrerinas.headunitrevived.SESSION_STATE` whenever the session changes.
++The app broadcasts `dev.drivehub.SESSION_STATE` whenever the session changes.
+ It is implicit and needs no permission, so **Tasker's *Intent Received* event works directly** —
+ this is the answer to "how do I tell whether Android Auto is actually running on the head unit",
+ which nothing else on the device reports (`%UIMODE` does not change for a head unit).
+@@ -126,7 +122,7 @@ does not name the phone.
+ Watch it from a shell with:
+ 
+ ```bash
+-adb shell am broadcast -a com.andrerinas.headunitrevived.SESSION_STATE --receiver-foreground
++adb shell am broadcast -a dev.drivehub.SESSION_STATE --receiver-foreground
+ ```
+ 
+ or just read the log — every event also prints as `AapService: session state <state>`.
+diff --git a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+index 180bab6..97a1020 100644
+--- a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
++++ b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+@@ -185,13 +185,12 @@ class NavigationUpdateIntent(
+ 
+ /**
+  * The commands [HeadUnitCommand.RECEIVER_CLASS] accepts. The component is in [HeadUnit.packageName]
+- * but actions are prefixed `com.andrerinas.openheadunit`: applicationId and namespace deliberately
+- * differ, and the wrong one silently does nothing. Worked examples are in `contract/README.md`.
++ * and uses the same prefix for DriveHub actions. See `contract/README.md`.
+  */
+ object HeadUnitCommand {
+     const val RECEIVER_CLASS = "com.andrerinas.openheadunit.automation.AutomationReceiver"
+ 
+-    private const val PREFIX = "com.andrerinas.openheadunit"
++    private const val PREFIX = HeadUnit.packageName
+ 
+     // Control. Open to any caller, like the OEM key receivers already are.
+     const val ACTION_CONNECT = "$PREFIX.ACTION_CONNECT"
+@@ -238,7 +237,6 @@ object HeadUnitCommand {
+      * build without the driver-selection feature, which is where the service handler lives.
+      */
+     const val ACTION_NATIVE_AA_CANCEL_POKE = "$PREFIX.ACTION_NATIVE_AA_CANCEL_POKE"
+-    const val ACTION_NEARBY_CONNECT = "$PREFIX.ACTION_NEARBY_CONNECT"
+     const val ACTION_CHECK_USB = "$PREFIX.ACTION_CHECK_USB"
+     const val ACTION_REFRESH_SENSORS = "$PREFIX.ACTION_REFRESH_SENSORS"
+     const val ACTION_RESTART_AUDIO = "$PREFIX.ACTION_RESTART_AUDIO"
+@@ -282,8 +280,6 @@ object HeadUnitCommand {
+     /** Paired phone name (or its alias) to wake, for [ACTION_CONNECT] and [ACTION_NATIVE_AA_POKE]. */
+     const val EXTRA_DEVICE_NAME = "device_name"
+ 
+-    /** Google Nearby endpoint for [ACTION_NEARBY_CONNECT]. */
+-    const val EXTRA_ENDPOINT_ID = "extra_endpoint_id"
+ 
+     /** Inline settings JSON for [ACTION_SET_SETTINGS], in the settings-backup format. */
+     const val EXTRA_JSON = "json"
