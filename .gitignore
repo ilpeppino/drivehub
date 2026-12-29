@@ -1,0 +1,7 @@
+/upstream/
+*.jks
+*.jkc
+*.keystore
+local.properties
+secrets.properties
+.env*

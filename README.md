@@ -1,0 +1,12 @@
+# DriveHub · 0.0.1
+
+Personal Android infotainment investigation, 29 December 2026. Documentation only. Start with [scope](docs/PROJECT_SCOPE.md), [feasibility](docs/FEASIBILITY_REPORT.md) and [decisions](docs/DECISIONS.md). See the [roadmap](docs/DEVELOPMENT_ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [test plan](docs/TEST_PLAN.md), [environment](docs/ENVIRONMENT_REPORT.md) and [source map](docs/UPSTREAM_CODE_MAP.md).
+
+## Reference checkout
+
+The nested Git clone at upstream/open-headunit is deliberate, ignored and independently tracked. Reproduce in a fresh workspace with
+
+    git clone --depth 1 --branch v.4.2.3 https://github.com/andreknieriem/open-headunit.git upstream/open-headunit
+    git -C upstream/open-headunit rev-parse HEAD
+
+Expect dd8e61c35234540858d68d0801ea8a129007ff7c. Keep the checkout read-only. The upstream tree includes keystore.jkc. Never import that file, signing material or credentials into DriveHub. The parent records the revision through this document.
