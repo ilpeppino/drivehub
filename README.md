@@ -1,4 +1,6 @@
-# DriveHub · 0.0.1
+# DriveHub · 0.0.3
+
+[Verified upstream build](docs/BUILD_BASELINE.md)
 
 Personal Android infotainment investigation, 29 December 2026. Documentation only. Start with [scope](docs/PROJECT_SCOPE.md), [feasibility](docs/FEASIBILITY_REPORT.md) and [decisions](docs/DECISIONS.md). See the [roadmap](docs/DEVELOPMENT_ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [test plan](docs/TEST_PLAN.md), [environment](docs/ENVIRONMENT_REPORT.md) and [source map](docs/UPSTREAM_CODE_MAP.md).
 
