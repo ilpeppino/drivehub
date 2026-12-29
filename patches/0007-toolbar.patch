@@ -1,0 +1,189 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index 11bcf0c..c5704ed 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -1247,6 +1247,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+         registerAudioModeListener()
+ 
+         setContentView(R.layout.activity_headunit)
++        driveHubBar = findViewById<DriveHubBar>(R.id.drivehub_bar).also {
++            it.bind(findViewById(R.id.drivehub_panel))
++        }
+ 
+         // This screen is not a BaseActivity, so a change of the app theme does not reach it as a
+         // recreate. The own bar color of the theme is applied again right away instead.
+@@ -1269,7 +1272,8 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+             override fun handleOnBackPressed() {
+                 // While locked, Back is the way to unlock: the system shows its PIN screen.
+-                if (LockedInputPolicy.engaged) requestUnlock() else showExitDialog()
++                if (LockedInputPolicy.engaged) requestUnlock()
++                else if (!driveHubBar.returnToProjection()) showExitDialog()
+             }
+         })
+ 
+@@ -2572,6 +2576,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+ 
+     private val commManager get() = App.provide(this).commManager
+ 
++    private lateinit var driveHubBar: DriveHubBar
++    private var localGesture = false
++
+     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+         // A locked unit passes no touch on: not to Android Auto, not to this screen's buttons or
+         // its unlocked gestures. Re-read the lock state on each new touch in case a broadcast was
+@@ -2593,8 +2600,18 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+             }
+             return true
+         }
++        // Keep ownership through UP, even when a selector changes the visible panel.
++        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
++            driveHubBar.getLocationInWindow(overlayOrigin)
++            localGesture = driveHubBar.showingPanel || ev.y < overlayOrigin[1] + driveHubBar.height
++        }
++        if (localGesture) return super.dispatchTouchEvent(ev)
+         nightOverlay?.takeIf { it.visibility == View.VISIBLE }?.let {
+-            it.dispatchTouchEvent(ev)
++            it.getLocationInWindow(overlayOrigin)
++            val nightEvent = MotionEvent.obtain(ev)
++            nightEvent.offsetLocation(-overlayOrigin[0].toFloat(), -overlayOrigin[1].toFloat())
++            it.dispatchTouchEvent(nightEvent)
++            nightEvent.recycle()
+             return true
+         }
+         touchOverlayView?.getLocationInWindow(overlayOrigin) ?: overlayOrigin.fill(0)
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+new file mode 100644
+index 0000000..2697292
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -0,0 +1,85 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.graphics.Color
++import android.graphics.drawable.GradientDrawable
++import android.text.TextUtils
++import android.util.AttributeSet
++import android.view.Gravity
++import android.view.View
++import android.widget.ImageButton
++import android.widget.LinearLayout
++import android.widget.TextView
++import com.andrerinas.openheadunit.R
++import kotlin.math.roundToInt
++
++/** Local prototype. The receiver surface stays mounted underneath the mock panel. */
++class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
++    private enum class Tab(val icon: Int, val label: String, val sample: String) {
++        AUTO(R.drawable.ic_sym_navigation, "Android Auto", ""),
++        VLC(R.drawable.ic_play, "VLC on phone", "VLC  ·  Midnight Drive"),
++        VIDEO(R.drawable.ic_sym_videocam, "YouTube unavailable", ""),
++        RADIO(R.drawable.ic_sym_wifi, "Internet radio on phone", "Radio  ·  Jazz FM"),
++        SENSORS(R.drawable.ic_graphic_eq, "Tablet sensors", "72 km/h    ·    18.4 km    ·    42 m")
++    }
++
++    private val contextLine = TextView(context)
++    private lateinit var panel: TextView
++    private var current = Tab.AUTO
++    val showingPanel get() = current != Tab.AUTO
++
++    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
++
++    fun bind(content: TextView) {
++        panel = content
++        orientation = HORIZONTAL
++        layoutDirection = View.LAYOUT_DIRECTION_LTR
++        gravity = Gravity.CENTER_VERTICAL
++        isClickable = true
++        setBackgroundColor(0xff101820.toInt())
++        setPadding(dp(6), dp(4), dp(10), dp(4))
++        Tab.entries.forEach { tab ->
++            addView(ImageButton(context).apply {
++                setImageResource(tab.icon)
++                setColorFilter(Color.WHITE)
++                contentDescription = tab.label
++                isEnabled = tab != Tab.VIDEO
++                alpha = if (isEnabled) 1f else 0.35f
++                setOnClickListener { select(tab) }
++            }, LayoutParams(dp(52), dp(48)))
++        }
++        contextLine.apply {
++            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
++            setTextColor(Color.WHITE)
++            textSize = 16f
++            isSingleLine = true
++            ellipsize = TextUtils.TruncateAt.END
++        }
++        addView(contextLine, LayoutParams(0, dp(48), 1f))
++        select(Tab.AUTO)
++    }
++
++    fun returnToProjection(): Boolean {
++        if (!showingPanel) return false
++        select(Tab.AUTO)
++        return true
++    }
++
++    private fun select(tab: Tab) {
++        if (tab == Tab.VIDEO) return
++        current = tab
++        Tab.entries.forEachIndexed { index, item ->
++            getChildAt(index).apply {
++                isSelected = item == tab
++                background = GradientDrawable().apply {
++                    cornerRadius = dp(12).toFloat()
++                    setColor(if (item == tab) 0xff116b68.toInt() else Color.TRANSPARENT)
++                }
++            }
++        }
++        contextLine.text = if (showingPanel) "Demo   ↱  350 m   ·   Rivierstraat"
++            else "Demo   Midnight Drive   ·   ◀   Ⅱ   ▶"
++        panel.text = "Demo\n" + tab.sample
++        panel.visibility = if (showingPanel) View.VISIBLE else View.GONE
++    }
++}
+diff --git a/app/src/main/res/layout/activity_headunit.xml b/app/src/main/res/layout/activity_headunit.xml
+index 9d6e221..d560443 100644
+--- a/app/src/main/res/layout/activity_headunit.xml
++++ b/app/src/main/res/layout/activity_headunit.xml
+@@ -1,5 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical"
++    android:splitMotionEvents="false">
++
++    <com.andrerinas.openheadunit.aap.DriveHubBar
++        android:id="@+id/drivehub_bar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content" />
++
++    <FrameLayout
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
++<FrameLayout
+     android:id="@+id/container"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+@@ -115,3 +131,16 @@
+     </FrameLayout>
+ 
+ </FrameLayout>
++
++        <TextView
++            android:id="@+id/drivehub_panel"
++            android:layout_width="match_parent"
++            android:layout_height="match_parent"
++            android:background="#101820"
++            android:clickable="true"
++            android:gravity="center"
++            android:textSize="26sp"
++            android:textColor="#F2F6FB"
++            android:visibility="gone" />
++    </FrameLayout>
++</LinearLayout>

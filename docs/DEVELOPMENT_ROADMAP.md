@@ -7,7 +7,7 @@
 3. 0.0.4 — [build and identity checks passed](IDENTITY_ISOLATION.md). Scope — establish independent package identity and inspect merged manifest.
 4. 0.0.5 — [debug dependency audit passed](PLAY_SERVICES_AUDIT.md). Scope — remove tablet Play Services dependency and verify dependency graph.
 5. 0.0.6 — [DriveHub receiver and audio checks passed](RECEIVER_BASELINE.md). Stock comparisons pending.
-6. 0.0.7 — mock toolbar and projection geometry.
+6. 0.0.7 — [toolbar and projection checks passed](TOOLBAR_PROTOTYPE.md).
 7. Subsequent independent gates cover panel continuity, navigation, media, sensors, optional phone control and parked audio in turn. Video remains blocked pending safety evidence.
 
 Commit and tag each accepted result with its test evidence.

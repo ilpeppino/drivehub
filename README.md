@@ -1,4 +1,6 @@
-# DriveHub · 0.0.5
+# DriveHub · 0.0.7
+
+[Toolbar and projection checks](docs/TOOLBAR_PROTOTYPE.md)
 
 [Play Services removal and verification](docs/PLAY_SERVICES_AUDIT.md)
 
