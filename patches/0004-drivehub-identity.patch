@@ -1,0 +1,581 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 68a31d6..1c8875f 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -93,7 +93,7 @@ android {
+         // installs, testers) and existing users just get a normal update. Only the display name
+         // changed to Open Headunit. The code package and namespace stay openheadunit, so the
+         // applicationId deliberately differs from the namespace, like com.google.talk for Hangouts.
+-        applicationId = "com.andrerinas.headunitrevived"
++        applicationId = "dev.drivehub"
+         minSdk = 16
+         targetSdk = 36
+         versionCode = 134
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 759e4de..271feb4 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -61,7 +61,7 @@
+         android:required="false" />
+ 
+     <permission
+-        android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE"
++        android:name="dev.drivehub.permission.NAVIGATION_UPDATE"
+         android:protectionLevel="signature" />
+ 
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+@@ -121,7 +121,7 @@
+         android:allowBackup="@bool/allow_backup"
+         android:hardwareAccelerated="true"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/title"
++        android:label="DriveHub"
+         android:largeHeap="true"
+         android:supportsRtl="true"
+         tools:ignore="GoogleAppIndexingWarning">
+@@ -163,6 +163,7 @@
+         -->
+         <activity
+             android:name=".app.UsbAttachedActivity"
++            android:enabled="false"
+             android:directBootAware="true"
+             android:excludeFromRecents="true"
+             android:exported="true"
+@@ -170,12 +171,7 @@
+             android:noHistory="true"
+             android:taskAffinity=""
+             android:theme="@style/AppTheme.Translucent">
+-            <intent-filter>
+-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+-            </intent-filter>
+-            <meta-data
+-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+-                android:resource="@xml/usb_device_filter" />
++            <!-- DriveHub coexistence: omit the system USB attach filter and device metadata. -->
+         </activity>
+ 
+ 
+@@ -312,7 +308,7 @@
+             android:name=".connection.usb.UsbPermissionResultReceiver"
+             android:exported="false">
+             <intent-filter>
+-                <action android:name="com.andrerinas.openheadunit.ACTION_USB_DEVICE_PERMISSION" />
++                <action android:name="dev.drivehub.ACTION_USB_DEVICE_PERMISSION" />
+                 <data android:scheme="ohu-usb-ask" />
+                 <data android:scheme="ohu-usb-recovery" />
+             </intent-filter>
+@@ -339,38 +335,38 @@
+             android:name=".automation.AutomationReceiver"
+             android:exported="true">
+             <intent-filter>
+-                <action android:name="com.andrerinas.openheadunit.ACTION_CONNECT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_DISCONNECT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_START_SELF_MODE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_STOP_SERVICE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_EXIT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_START_WIRELESS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_STOP_WIRELESS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_CANCEL_WIRELESS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_END_SESSION_STAY_ARMED" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_START_WIRELESS_SCAN" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_NATIVE_AA_POKE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_NATIVE_AA_CANCEL_POKE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_NEARBY_CONNECT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_CHECK_USB" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_REFRESH_SENSORS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_RESTART_AUDIO" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_RAISE_PROJECTION" />
+-                <action android:name="com.andrerinas.openheadunit.aap.action.REFRESH_SENSORS" />
+-                <action android:name="com.andrerinas.openheadunit.aap.action.RESTART_AUDIO" />
+-                <action android:name="com.andrerinas.openheadunit.aap.action.RAISE_PROJECTION" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_QUERY_STATE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SET_SETTINGS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_GET_SETTINGS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_RESET_SETTINGS" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SET_LOG_LEVEL" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_START_LOG_CAPTURE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_STOP_LOG_CAPTURE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_EXPORT_LOG" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_LOG_MARKER" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SCREEN_OFF" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SCREEN_ON" />
++                <action android:name="dev.drivehub.ACTION_CONNECT" />
++                <action android:name="dev.drivehub.ACTION_DISCONNECT" />
++                <action android:name="dev.drivehub.ACTION_START_SELF_MODE" />
++                <action android:name="dev.drivehub.ACTION_STOP_SERVICE" />
++                <action android:name="dev.drivehub.ACTION_EXIT" />
++                <action android:name="dev.drivehub.ACTION_SET_NIGHT_MODE" />
++                <action android:name="dev.drivehub.ACTION_START_WIRELESS" />
++                <action android:name="dev.drivehub.ACTION_STOP_WIRELESS" />
++                <action android:name="dev.drivehub.ACTION_CANCEL_WIRELESS" />
++                <action android:name="dev.drivehub.ACTION_END_SESSION_STAY_ARMED" />
++                <action android:name="dev.drivehub.ACTION_START_WIRELESS_SCAN" />
++                <action android:name="dev.drivehub.ACTION_NATIVE_AA_POKE" />
++                <action android:name="dev.drivehub.ACTION_NATIVE_AA_CANCEL_POKE" />
++                <action android:name="dev.drivehub.ACTION_NEARBY_CONNECT" />
++                <action android:name="dev.drivehub.ACTION_CHECK_USB" />
++                <action android:name="dev.drivehub.ACTION_REFRESH_SENSORS" />
++                <action android:name="dev.drivehub.ACTION_RESTART_AUDIO" />
++                <action android:name="dev.drivehub.ACTION_RAISE_PROJECTION" />
++                <action android:name="dev.drivehub.aap.action.REFRESH_SENSORS" />
++                <action android:name="dev.drivehub.aap.action.RESTART_AUDIO" />
++                <action android:name="dev.drivehub.aap.action.RAISE_PROJECTION" />
++                <action android:name="dev.drivehub.ACTION_QUERY_STATE" />
++                <action android:name="dev.drivehub.ACTION_SET_SETTINGS" />
++                <action android:name="dev.drivehub.ACTION_GET_SETTINGS" />
++                <action android:name="dev.drivehub.ACTION_RESET_SETTINGS" />
++                <action android:name="dev.drivehub.ACTION_SET_LOG_LEVEL" />
++                <action android:name="dev.drivehub.ACTION_START_LOG_CAPTURE" />
++                <action android:name="dev.drivehub.ACTION_STOP_LOG_CAPTURE" />
++                <action android:name="dev.drivehub.ACTION_EXPORT_LOG" />
++                <action android:name="dev.drivehub.ACTION_LOG_MARKER" />
++                <action android:name="dev.drivehub.ACTION_SCREEN_OFF" />
++                <action android:name="dev.drivehub.ACTION_SCREEN_ON" />
+             </intent-filter>
+         </receiver>
+ 
+@@ -390,6 +386,7 @@
+ 
+         <receiver
+             android:name=".app.RemoteControlReceiver"
++            android:enabled="false"
+             android:exported="true">
+             <intent-filter android:priority="1000">
+                 <action android:name="com.android.music.musicservicecommand" />
+@@ -405,6 +402,7 @@
+              covering both standard Android events and proprietary Chinese headunit broadcasts. -->
+         <receiver
+             android:name=".connection.carkey.CarKeyBroadcastReceiver"
++            android:enabled="false"
+             android:exported="true">
+             <intent-filter android:priority="1000">
+                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+@@ -429,6 +427,7 @@
+ 
+         <receiver
+             android:name=".app.BootCompleteReceiver"
++            android:enabled="false"
+             android:directBootAware="true"
+             android:exported="true">
+             <intent-filter>
+@@ -458,6 +457,7 @@
+ 
+         <receiver
+             android:name=".app.AutoStartReceiver"
++            android:enabled="false"
+             android:directBootAware="true"
+             android:exported="true">
+             <intent-filter>
+@@ -467,6 +467,7 @@
+ 
+         <receiver
+             android:name=".app.WifiAutoStartReceiver"
++            android:enabled="false"
+             android:directBootAware="true"
+             android:exported="true">
+             <intent-filter>
+@@ -482,11 +483,11 @@
+             android:taskAffinity=""
+             android:theme="@android:style/Theme.Translucent.NoTitleBar">
+             <intent-filter>
+-                <action android:name="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_CONNECT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_DISCONNECT" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_START_SELF_MODE" />
+-                <action android:name="com.andrerinas.openheadunit.ACTION_STOP_SERVICE" />
++                <action android:name="dev.drivehub.ACTION_SET_NIGHT_MODE" />
++                <action android:name="dev.drivehub.ACTION_CONNECT" />
++                <action android:name="dev.drivehub.ACTION_DISCONNECT" />
++                <action android:name="dev.drivehub.ACTION_START_SELF_MODE" />
++                <action android:name="dev.drivehub.ACTION_STOP_SERVICE" />
+ 
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index 24597bc..11bcf0c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -1212,7 +1212,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+ 
+     private val finishReceiver = object : BroadcastReceiver() {
+         override fun onReceive(context: Context, intent: Intent) {
+-            if (intent.action == "com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES") {
++            if (intent.action == "dev.drivehub.ACTION_FINISH_ACTIVITIES") {
+                 AppLog.i("AapProjectionActivity: Received finish request. Closing.")
+                 if (ExitActionPolicy.removeFromRecents(settings.exitStopsEverything) &&
+                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+@@ -1388,7 +1388,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+             }
+         }
+ 
+-        ContextCompat.registerReceiver(this, finishReceiver, android.content.IntentFilter("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES"), ContextCompat.RECEIVER_NOT_EXPORTED)
++        ContextCompat.registerReceiver(this, finishReceiver, android.content.IntentFilter("dev.drivehub.ACTION_FINISH_ACTIVITIES"), ContextCompat.RECEIVER_NOT_EXPORTED)
+         isFinishReceiverRegistered = true
+ 
+         // Registered for the activity's whole life, not onResume/onPause: screen-off pauses it,
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
+index 1fd5a00..c60678a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
+@@ -4189,7 +4189,7 @@ class AapService : Service() {
+         if (intent?.action == ACTION_STOP_SERVICE) {
+             AppLog.i("Stop action received. Broadcasting finish request to activities.")
+             destroyIsUserStop = true
+-            sendBroadcast(Intent("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES").apply {
++            sendBroadcast(Intent("dev.drivehub.ACTION_FINISH_ACTIVITIES").apply {
+                 setPackage(packageName)
+             })
+             stopForegroundForShutdown()
+@@ -5061,32 +5061,32 @@ class AapService : Service() {
+ 
+         // Service action strings used with startService() and sendBroadcast()
+         const val EXTRA_SELF_MODE_VPN = "self_mode_needs_dummy_vpn"
+-        const val ACTION_START_SELF_MODE           = "com.andrerinas.openheadunit.ACTION_START_SELF_MODE"
+-        const val ACTION_STOP_SELF_MODE            = "com.andrerinas.openheadunit.ACTION_STOP_SELF_MODE"
+-        const val ACTION_START_WIRELESS            = "com.andrerinas.openheadunit.ACTION_START_WIRELESS"
+-        const val ACTION_BT_AUTO_START              = "com.andrerinas.openheadunit.ACTION_BT_AUTO_START"
+-        const val ACTION_START_WIRELESS_SCAN       = "com.andrerinas.openheadunit.ACTION_START_WIRELESS_SCAN"
+-        const val ACTION_STOP_WIRELESS             = "com.andrerinas.openheadunit.ACTION_STOP_WIRELESS"
+-        const val ACTION_CANCEL_WIRELESS           = "com.andrerinas.openheadunit.ACTION_CANCEL_WIRELESS"
+-        const val ACTION_ROTATE_WIFI_DIRECT_IDENTITY = "com.andrerinas.openheadunit.ACTION_ROTATE_WIFI_DIRECT_IDENTITY"
+-        const val ACTION_NATIVE_AA_POKE            = "com.andrerinas.openheadunit.ACTION_NATIVE_AA_POKE"
+-        const val ACTION_NATIVE_AA_SWITCH_DEVICE   = "com.andrerinas.openheadunit.ACTION_NATIVE_AA_SWITCH_DEVICE"
+-        const val ACTION_END_SESSION_STAY_ARMED    = "com.andrerinas.openheadunit.ACTION_END_SESSION_STAY_ARMED"
+-        const val ACTION_NATIVE_AA_CANCEL_POKE      = "com.andrerinas.openheadunit.ACTION_NATIVE_AA_CANCEL_POKE"
++        const val ACTION_START_SELF_MODE           = "dev.drivehub.ACTION_START_SELF_MODE"
++        const val ACTION_STOP_SELF_MODE            = "dev.drivehub.ACTION_STOP_SELF_MODE"
++        const val ACTION_START_WIRELESS            = "dev.drivehub.ACTION_START_WIRELESS"
++        const val ACTION_BT_AUTO_START              = "dev.drivehub.ACTION_BT_AUTO_START"
++        const val ACTION_START_WIRELESS_SCAN       = "dev.drivehub.ACTION_START_WIRELESS_SCAN"
++        const val ACTION_STOP_WIRELESS             = "dev.drivehub.ACTION_STOP_WIRELESS"
++        const val ACTION_CANCEL_WIRELESS           = "dev.drivehub.ACTION_CANCEL_WIRELESS"
++        const val ACTION_ROTATE_WIFI_DIRECT_IDENTITY = "dev.drivehub.ACTION_ROTATE_WIFI_DIRECT_IDENTITY"
++        const val ACTION_NATIVE_AA_POKE            = "dev.drivehub.ACTION_NATIVE_AA_POKE"
++        const val ACTION_NATIVE_AA_SWITCH_DEVICE   = "dev.drivehub.ACTION_NATIVE_AA_SWITCH_DEVICE"
++        const val ACTION_END_SESSION_STAY_ARMED    = "dev.drivehub.ACTION_END_SESSION_STAY_ARMED"
++        const val ACTION_NATIVE_AA_CANCEL_POKE      = "dev.drivehub.ACTION_NATIVE_AA_CANCEL_POKE"
+         const val EXTRA_DEFER_CARPLAY               = "defer_carplay"
+-        const val ACTION_NATIVE_AA_PROMPT_SHOWN     = "com.andrerinas.openheadunit.ACTION_NATIVE_AA_PROMPT_SHOWN"
+-        const val ACTION_NATIVE_AA_PROMPT_DISMISSED = "com.andrerinas.openheadunit.ACTION_NATIVE_AA_PROMPT_DISMISSED"
+-        const val ACTION_NEARBY_CONNECT             = "com.andrerinas.openheadunit.ACTION_NEARBY_CONNECT"
+-        const val ACTION_CHECK_USB                 = "com.andrerinas.openheadunit.ACTION_CHECK_USB"
+-        const val ACTION_STOP_SERVICE              = "com.andrerinas.openheadunit.aap.action.STOP_SERVICE"
+-        const val ACTION_DISCONNECT                = "com.andrerinas.openheadunit.ACTION_DISCONNECT"
+-        const val ACTION_REQUEST_NIGHT_MODE_UPDATE = "com.andrerinas.openheadunit.aap.action.REQUEST_NIGHT_MODE_UPDATE"
+-        const val ACTION_NIGHT_MODE_CHANGED      = "com.andrerinas.openheadunit.ACTION_NIGHT_MODE_CHANGED"
+-        const val ACTION_ORIENTATION_CHANGED     = "com.andrerinas.openheadunit.ACTION_ORIENTATION_CHANGED"
+-        const val ACTION_REFRESH_SENSORS         = "com.andrerinas.openheadunit.aap.action.REFRESH_SENSORS"
+-        const val ACTION_RESTART_AUDIO           = "com.andrerinas.openheadunit.aap.action.RESTART_AUDIO"
+-        const val ACTION_RAISE_PROJECTION        = "com.andrerinas.openheadunit.aap.action.RAISE_PROJECTION"
+-        const val ACTION_TURN_SCREEN_ON          = "com.andrerinas.openheadunit.aap.action.TURN_SCREEN_ON"
++        const val ACTION_NATIVE_AA_PROMPT_SHOWN     = "dev.drivehub.ACTION_NATIVE_AA_PROMPT_SHOWN"
++        const val ACTION_NATIVE_AA_PROMPT_DISMISSED = "dev.drivehub.ACTION_NATIVE_AA_PROMPT_DISMISSED"
++        const val ACTION_NEARBY_CONNECT             = "dev.drivehub.ACTION_NEARBY_CONNECT"
++        const val ACTION_CHECK_USB                 = "dev.drivehub.ACTION_CHECK_USB"
++        const val ACTION_STOP_SERVICE              = "dev.drivehub.aap.action.STOP_SERVICE"
++        const val ACTION_DISCONNECT                = "dev.drivehub.ACTION_DISCONNECT"
++        const val ACTION_REQUEST_NIGHT_MODE_UPDATE = "dev.drivehub.aap.action.REQUEST_NIGHT_MODE_UPDATE"
++        const val ACTION_NIGHT_MODE_CHANGED      = "dev.drivehub.ACTION_NIGHT_MODE_CHANGED"
++        const val ACTION_ORIENTATION_CHANGED     = "dev.drivehub.ACTION_ORIENTATION_CHANGED"
++        const val ACTION_REFRESH_SENSORS         = "dev.drivehub.aap.action.REFRESH_SENSORS"
++        const val ACTION_RESTART_AUDIO           = "dev.drivehub.aap.action.RESTART_AUDIO"
++        const val ACTION_RAISE_PROJECTION        = "dev.drivehub.aap.action.RAISE_PROJECTION"
++        const val ACTION_TURN_SCREEN_ON          = "dev.drivehub.aap.action.TURN_SCREEN_ON"
+         private const val EXTERNAL_POWER_STAND_DOWN = "external-power disconnect"
+         private const val EXTERNAL_POWER_HOLD_MARGIN_MS = 30_000L
+         private const val EXTERNAL_POWER_STEP_MS = 5_000L
+@@ -5103,7 +5103,7 @@ class AapService : Service() {
+          * The [observeConnectionState] flow observer handles the result — [onStartCommand]
+          * does nothing for this action.
+          */
+-        const val ACTION_CONNECT_SOCKET            = "com.andrerinas.openheadunit.ACTION_CONNECT_SOCKET"
++        const val ACTION_CONNECT_SOCKET            = "dev.drivehub.ACTION_CONNECT_SOCKET"
+ 
+         /** Delay before retrying USB connection after an unexpected disconnect. */
+         private const val USB_RECONNECT_DELAY_MS = 3000L
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt b/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
+index f121133..4c1b86a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
+@@ -94,7 +94,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
+     }
+ 
+     companion object {
+-        const val EXTRA_BOOT_START = "com.andrerinas.openheadunit.EXTRA_BOOT_START"
++        const val EXTRA_BOOT_START = "dev.drivehub.EXTRA_BOOT_START"
+ 
+         private val BOOT_ACTIONS = setOf(
+             // Standard Android boot
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/CommManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/CommManager.kt
+index 16ed267..1c646f5 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/CommManager.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/CommManager.kt
+@@ -1424,7 +1424,7 @@ class CommManager(
+         _connectionState.value = ConnectionState.Disconnected(isClean, isUserExit = wasUserExit, wasLoopbackSession = isLoopbackSession, hadPhysicalConnection = physicalConnectionReached, settingsRetryOwner = save, endedAttempt = connectionAttempt,
+             reachedSsl = endedSsl, endedBy = EndCausePolicy.ofTransportQuit(isClean, wasUserExit), transport = endedType)
+         if (settings.killOnDisconnect) {
+-            context.sendBroadcast(android.content.Intent("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES").apply {
++            context.sendBroadcast(android.content.Intent("dev.drivehub.ACTION_FINISH_ACTIVITIES").apply {
+                 setPackage(context.packageName)
+             })
+             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+@@ -1896,7 +1896,7 @@ class CommManager(
+             reachedSsl = endedSsl, endedBy = EndCausePolicy.ofDisconnect(isUserExit, endedBy), transport = endedType,
+         )
+         if (settings.killOnDisconnect && honorKillOnDisconnect) {
+-            context.sendBroadcast(android.content.Intent("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES").apply {
++            context.sendBroadcast(android.content.Intent("dev.drivehub.ACTION_FINISH_ACTIVITIES").apply {
+                 setPackage(context.packageName)
+             })
+             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carkey/CarKeyReceiver.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carkey/CarKeyReceiver.kt
+index e11111c..997d9bb 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/carkey/CarKeyReceiver.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carkey/CarKeyReceiver.kt
+@@ -21,7 +21,7 @@ interface CarKeyReceiver {
+     companion object {
+         /** The source of a car key. A vendor route names itself as `carkey-<vendor>`. */
+         const val SOURCE = "carkey"
+-        const val DEBUG_KEY_ACTION = "com.andrerinas.openheadunit.DEBUG_KEY"
++        const val DEBUG_KEY_ACTION = "dev.drivehub.DEBUG_KEY"
+ 
+         @JvmStatic
+         fun newDefaultReceivers(): Array<CarKeyReceiver> {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbReceiver.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbReceiver.kt
+index 1c761d5..df05ee9 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbReceiver.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbReceiver.kt
+@@ -62,7 +62,7 @@ class UsbReceiver(private val mListener: Listener)          // USB Broadcast Rec
+     }
+ 
+     companion object {
+-        const val ACTION_USB_DEVICE_PERMISSION = "com.andrerinas.openheadunit" + ".ACTION_USB_DEVICE_PERMISSION"
++        const val ACTION_USB_DEVICE_PERMISSION = "dev.drivehub.ACTION_USB_DEVICE_PERMISSION"
+         const val EXTRA_CONNECT = "EXTRA_CONNECT"
+ 
+         /** The token in the data makes each request its own PendingIntent, so no answer can carry another's. */
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/FloatingButtonService.kt b/app/src/main/java/com/andrerinas/openheadunit/main/FloatingButtonService.kt
+index 19ce74c..5e00b00 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/FloatingButtonService.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/FloatingButtonService.kt
+@@ -220,7 +220,7 @@ class FloatingButtonService : Service() {
+     }
+ 
+     companion object {
+-        const val ACTION_STOP = "com.andrerinas.openheadunit.ACTION_STOP_FLOATING_BUTTON"
++        const val ACTION_STOP = "dev.drivehub.ACTION_STOP_FLOATING_BUTTON"
+ 
+         @Volatile
+         @SuppressLint("StaticFieldLeak")
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
+index 1c8490f..920a8e5 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
+@@ -106,7 +106,7 @@ class MainActivity : BaseActivity() {
+ 
+     private val finishReceiver = object : android.content.BroadcastReceiver() {
+         override fun onReceive(context: android.content.Context, intent: Intent) {
+-            if (intent.action == "com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES") {
++            if (intent.action == "dev.drivehub.ACTION_FINISH_ACTIVITIES") {
+                 AppLog.i("MainActivity: Received finish request. Closing.")
+                 if (ExitActionPolicy.removeFromRecents(App.provide(this@MainActivity).settings.exitStopsEverything) &&
+                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+@@ -307,7 +307,7 @@ class MainActivity : BaseActivity() {
+ 
+         ContextCompat.registerReceiver(
+             this, finishReceiver,
+-            android.content.IntentFilter("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES"),
++            android.content.IntentFilter("dev.drivehub.ACTION_FINISH_ACTIVITIES"),
+             ContextCompat.RECEIVER_NOT_EXPORTED
+         )
+         isFinishReceiverRegistered = true
+@@ -1238,7 +1238,7 @@ class MainActivity : BaseActivity() {
+         val intentData = intent.data
+         val intentAction = intent.action
+ 
+-        if (intentAction == "com.andrerinas.openheadunit.ACTION_EXIT") {
++        if (intentAction == "dev.drivehub.ACTION_EXIT") {
+             AppLog.i("MainActivity: Received exit action")
+             serviceStartPending = false
+             val exitIntent = Intent(this, AapService::class.java).apply {
+@@ -1823,6 +1823,6 @@ class MainActivity : BaseActivity() {
+ 
+         @Volatile var isForeground: Boolean = false
+ 
+-        const val ACTION_RECREATE_MAIN = "com.andrerinas.openheadunit.ACTION_RECREATE_MAIN"
++        const val ACTION_RECREATE_MAIN = "dev.drivehub.ACTION_RECREATE_MAIN"
+     }
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/QuickSettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/QuickSettingsFragment.kt
+index 6a46772..148ac8b 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/QuickSettingsFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/QuickSettingsFragment.kt
+@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
+ class QuickSettingsFragment : DialogFragment() {
+ 
+     companion object {
+-        const val ACTION_SETTINGS_CHANGED = "com.andrerinas.openheadunit.SETTINGS_CHANGED"
++        const val ACTION_SETTINGS_CHANGED = "dev.drivehub.SETTINGS_CHANGED"
+         const val EXTRA_NEEDS_VIEW_RECREATE = "needs_view_recreate"
+         const val EXTRA_NEEDS_AUDIO_RESTART = "needs_audio_restart"
+         const val EXTRA_SENSOR_REFRESH = "sensor_refresh"
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+index efa5cf9..f1c0184 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+@@ -2014,7 +2014,7 @@ class Settings(private val context: Context) {
+         set(value) { prefs.edit().putString("auto-start-wifi-ssid", value).apply() }
+ 
+     var listenForUsbDevices: Boolean
+-        get() = prefs.getBoolean("listen-for-usb-devices", true)
++        get() = prefs.getBoolean("listen-for-usb-devices", false)
+         set(value) { prefs.edit().putBoolean("listen-for-usb-devices", value).apply() }
+ 
+     /** When true, request USB permission automatically if Android's attach handler did not grant it. */
+diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
+index be444dd..88739a6 100644
+--- a/app/src/main/res/xml/shortcuts.xml
++++ b/app/src/main/res/xml/shortcuts.xml
+@@ -7,8 +7,8 @@
+         android:shortcutShortLabel="@string/shortcut_connect_title"
+         android:shortcutLongLabel="@string/shortcut_connect_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_CONNECT"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_CONNECT"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+     <shortcut
+@@ -18,8 +18,8 @@
+         android:shortcutShortLabel="@string/shortcut_selfmode_title"
+         android:shortcutLongLabel="@string/shortcut_selfmode_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_START_SELF_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_START_SELF_MODE"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -30,8 +30,8 @@
+         android:shortcutShortLabel="@string/shortcut_disconnect_title"
+         android:shortcutLongLabel="@string/shortcut_disconnect_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_DISCONNECT"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_DISCONNECT"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -42,8 +42,8 @@
+         android:shortcutShortLabel="@string/shortcut_exit_title"
+         android:shortcutLongLabel="@string/shortcut_exit_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_STOP_SERVICE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_STOP_SERVICE"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -54,8 +54,8 @@
+         android:shortcutShortLabel="@string/shortcut_night_mode_day_title"
+         android:shortcutLongLabel="@string/shortcut_night_mode_day_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_SET_NIGHT_MODE"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="day" />
+         </intent>
+@@ -68,8 +68,8 @@
+         android:shortcutShortLabel="@string/shortcut_night_mode_night_title"
+         android:shortcutLongLabel="@string/shortcut_night_mode_night_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_SET_NIGHT_MODE"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="night" />
+         </intent>
+@@ -82,8 +82,8 @@
+         android:shortcutShortLabel="@string/shortcut_night_mode_auto_title"
+         android:shortcutLongLabel="@string/shortcut_night_mode_auto_desc">
+         <intent
+-            android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:action="dev.drivehub.ACTION_SET_NIGHT_MODE"
++            android:targetPackage="dev.drivehub"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="auto" />
+         </intent>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
+index 7a62f00..e9958e7 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
+@@ -43,7 +43,7 @@ class AapServiceReverseReplayTest {
+             .apply { isAccessible = true }.set(app, lazyOf(component))
+         val service = mock<AapService>(defaultAnswer = CALLS_REAL_METHODS)
+         doReturn(app).whenever(service).applicationContext
+-        doReturn("com.andrerinas.headunitrevived").whenever(service).packageName
++        doReturn("dev.drivehub").whenever(service).packageName
+         doNothing().whenever(service).startActivity(org.mockito.kotlin.any())
+         AapService::class.java.getDeclaredMethod(
+             "replayAfterReverse", ReverseCameraHold.Owed::class.java, String::class.java
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
+index 44f0061..5c6553d 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
+@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ class NavigationUpdateSharePolicyTest {
+-    private val own = "com.andrerinas.headunitrevived"
++    private val own = "dev.drivehub"
+ 
+     @Test
+     fun `nothing chosen sends no addressed copy`() {
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+index 1b465fa..1db862f 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+@@ -356,7 +356,7 @@ class AutomationCommandPolicyTest {
+     @Test
+     fun `the cancel poke action is the one the service answers to`() {
+         assertEquals(
+-            "com.andrerinas.openheadunit.ACTION_NATIVE_AA_CANCEL_POKE",
++            "dev.drivehub.ACTION_NATIVE_AA_CANCEL_POKE",
+             HeadUnitCommand.ACTION_NATIVE_AA_CANCEL_POKE
+         )
+     }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationOutputPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationOutputPolicyTest.kt
+index 940d949..276c84c 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationOutputPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationOutputPolicyTest.kt
+@@ -22,7 +22,7 @@ class AutomationOutputPolicyTest {
+     fun `app private storage is refused`() {
+         assertFalse(
+             AutomationOutputPolicy.mayWriteTo(
+-                "/data/data/com.andrerinas.headunitrevived/shared_prefs/settings.xml",
++                "/data/data/dev.drivehub/shared_prefs/settings.xml",
+                 roots
+             )
+         )
+diff --git a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+index 3c96c3b..180bab6 100644
+--- a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
++++ b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+@@ -12,7 +12,7 @@ import android.view.KeyEvent
+  */
+ 
+ object HeadUnit {
+-    const val packageName = "com.andrerinas.headunitrevived"
++    const val packageName = "dev.drivehub"
+ }
+ 
+ class KeyIntent(event: KeyEvent): Intent(action) {

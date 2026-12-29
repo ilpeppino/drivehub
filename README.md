@@ -1,4 +1,6 @@
-# DriveHub · 0.0.3
+# DriveHub · 0.0.4
+
+[DriveHub identity and build verification](docs/IDENTITY_ISOLATION.md)
 
 [Verified upstream build](docs/BUILD_BASELINE.md)
 
