@@ -11,3 +11,5 @@ Installed in place on the authorized Tab A8. The installed checksum matched the 
 Owner confirmed VLC title and artist appear in the projection toolbar with no active route. Startup and first live metadata display passed by owner observation. Track replacement, missing artist, guidance priority, cancellation revealing latest media, disconnect clearing and audio continuity remain pending.
 
 Owner confirmed that skipping to another VLC track updated the toolbar and playback continued through the Volvo speakers. Track replacement and audio continuity for this action passed.
+
+Owner confirmed that starting a navigation route replaced media information with guidance, and cancelling the route restored the current title and artist. Guidance priority and media restoration passed.
