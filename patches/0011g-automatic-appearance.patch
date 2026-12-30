@@ -1,0 +1,159 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AppearancePolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AppearancePolicy.kt
+new file mode 100644
+index 0000000..e4c379b
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AppearancePolicy.kt
+@@ -0,0 +1,19 @@
++package com.andrerinas.openheadunit.aap
++
++/** Hysteresis with monotonic delay. A missing light reading preserves the current appearance. */
++internal class AppearancePolicy {
++    private var candidate: Boolean? = null
++    private var since = 0L
++    fun reset() { candidate=null; since=0 }
++    fun night(lux: Float?, current: Boolean, now: Long, dark: Float, bright: Float, delayMs: Long): Boolean {
++        val target = when {
++            lux == null || !lux.isFinite() || lux < 0 -> { reset(); return current }
++            lux <= dark -> true
++            lux >= bright -> false
++            else -> { reset(); return current }
++        }
++        if(target==current) { reset(); return current }
++        if(candidate!=target) { candidate=target; since=now }
++        return if(now-since>=delayMs) { reset(); target } else current
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+index 02d4510..c298565 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+@@ -115,7 +115,7 @@ internal class DashboardMotion(context: Context, private val changed: (MotionRea
+         val valid=result?.takeIf { it.first.isFinite() && it.second.isFinite() && abs(it.first)<2 && abs(it.second)<2 }
+         changed(MotionReading(
+             if(!fresh && forwardHint==null) "Motion data unavailable" else status,
+-            valid?.first,valid?.second, lux.takeIf { now-luxAt<30000 }
++            valid?.first,valid?.second, lux
+         ))
+     }
+     private fun save() {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index 075190c..53181f3 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -33,7 +33,33 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     private val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncGps() }
+     private var page = 0
+     private var scenario = 1
+-    private var night = true
++    private val appearancePrefs = context.getSharedPreferences("drivehub-appearance", Context.MODE_PRIVATE)
++    private var appearanceMode = appearancePrefs.getString("mode","night") ?: "night"
++    private var darkLux = appearancePrefs.getFloat("dark",20f)
++    private var brightLux = appearancePrefs.getFloat("bright",80f)
++    private var appearanceDelay = appearancePrefs.getLong("delay",10000L)
++    private val appearancePolicy = AppearancePolicy()
++    private var night = appearanceMode != "day"
++    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
++    private var ticking = false
++    private val uiTick = object : Runnable {
++        override fun run() {
++            if (!ticking) return
++            if (live && appearanceMode=="auto") {
++                val next = appearancePolicy.night(motionReading.lux,night,android.os.SystemClock.elapsedRealtime(),
++                    darkLux,brightLux,appearanceDelay)
++                if(next!=night) {
++                    night=next
++                    // Fade only this dashboard, never recreate the projection host.
++                    animate().alpha(.7f).setDuration(120).withEndAction {
++                        render(); animate().alpha(1f).setDuration(180).start()
++                    }.start()
++                }
++            }
++            if(live) render()
++            uiHandler.postDelayed(this,1000)
++        }
++    }
+     private val canvasView = Instruments(context)
+     private val heading = TextView(context)
+     private val tabs = mutableListOf<TextView>()
+@@ -90,9 +116,9 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         fixture.setOnLongClickListener { calibrationDialog(); true }
+         controls.addView(fixture, LayoutParams(0, dp(48), 1f))
+         val appearance = Button(context).apply {
+-            text = "Day / Night"
++            text = "Appearance"
+             contentDescription = "Toggle dashboard day and night appearance"
+-            setOnClickListener { night = !night; render() }
++            setOnClickListener { appearanceDialog() }
+         }
+         controls.addView(appearance, LayoutParams(dp(150), dp(48)))
+         addView(controls)
+@@ -121,6 +147,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         syncGps()
+     }
+     override fun onDetachedFromWindow() {
++        ticking=false; uiHandler.removeCallbacks(uiTick)
+         motion?.stop()
+         if (subscribed) telemetry.unsubscribe(telemetryChanged)
+         subscribed = false
+@@ -139,11 +166,36 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         val foreground = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
+             ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+         val needed = live && isShown && windowVisibility == VISIBLE && foreground
++        if(needed && !ticking) { ticking=true; uiHandler.post(uiTick) }
++        if(!needed && ticking) { ticking=false; uiHandler.removeCallbacks(uiTick); appearancePolicy.reset() }
+         if (needed) motion?.start() else motion?.stop()
+         if (needed && !subscribed) { subscribed = true; telemetry.subscribe(telemetryChanged) }
+         else if (!needed && subscribed) { subscribed = false; telemetry.unsubscribe(telemetryChanged) }
+     }
+ 
++    private fun appearanceDialog() {
++        AlertDialog.Builder(context).setTitle("Dashboard appearance")
++            .setSingleChoiceItems(arrayOf("Automatic · ambient light","Day","Night"),
++                listOf("auto","day","night").indexOf(appearanceMode)) { d,index ->
++                appearanceMode=listOf("auto","day","night")[index]
++                appearancePrefs.edit().putString("mode",appearanceMode).apply()
++                appearancePolicy.reset()
++                if(appearanceMode!="auto") night=appearanceMode=="night"
++                render(); d.dismiss()
++            }.setNeutralButton("Auto thresholds") { _, _ ->
++                AlertDialog.Builder(context).setTitle("Ambient light thresholds")
++                    .setItems(arrayOf("Night ≤20 lx / Day ≥80 lx · 10 seconds",
++                        "Night ≤10 lx / Day ≥120 lx · 20 seconds")) { _, index ->
++                        darkLux=if(index==0) 20f else 10f
++                        brightLux=if(index==0) 80f else 120f
++                        appearanceDelay=if(index==0) 10000 else 20000
++                        appearancePrefs.edit().putFloat("dark",darkLux).putFloat("bright",brightLux)
++                            .putLong("delay",appearanceDelay).apply()
++                        appearancePolicy.reset()
++                    }.show()
++            }.setNegativeButton("Cancel",null).show()
++    }
++
+     private fun calibrationDialog() {
+         AlertDialog.Builder(context).setTitle("Motion calibration")
+             .setMessage("Park safely and keep the mounted tablet still. Stationary calibration finds gravity and bias only. You must identify vehicle-forward separately. Recalibrate after every mounting change. Long-press the source control to return here.")
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/AppearancePolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/AppearancePolicyTest.kt
+new file mode 100644
+index 0000000..a2fa990
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/AppearancePolicyTest.kt
+@@ -0,0 +1,19 @@
++package com.andrerinas.openheadunit.aap
++import org.junit.Assert.*
++import org.junit.Test
++class AppearancePolicyTest {
++    @Test fun thresholdCrossingRequiresUnbrokenDelay() {
++        val p=AppearancePolicy()
++        assertTrue(p.night(100f,true,0,20f,80f,10000))
++        assertTrue(p.night(40f,true,9000,20f,80f,10000))
++        assertTrue(p.night(100f,true,10000,20f,80f,10000))
++        assertFalse(p.night(100f,true,20000,20f,80f,10000))
++    }
++    @Test fun missingLightAndResetKeepAppearanceStable() {
++        val p=AppearancePolicy()
++        assertFalse(p.night(0f,false,0,20f,80f,10000))
++        assertFalse(p.night(null,false,20000,20f,80f,10000))
++        assertFalse(p.night(0f,false,21000,20f,80f,10000))
++        assertTrue(p.night(0f,false,31000,20f,80f,10000))
++    }
++}

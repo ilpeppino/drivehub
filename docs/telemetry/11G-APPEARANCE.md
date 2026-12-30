@@ -1,0 +1,5 @@
+# Automatic appearance candidate
+
+Appearance control retains the accepted palettes and provides Automatic, Day and Night. Default remains Night. Automatic uses the same visible-screen light listener with hysteresis and a monotonic continuous delay. Presets are night ≤20 lux/day ≥80 lux for ten seconds or ≤10/≥120 lux for twenty seconds. Intermediate light and missing readings preserve current appearance and reset pending transitions. The on-change ambient sensor retains its last reading until listener stop; an unchanged light level is not stale simply because no new event arrived.
+
+Only the dashboard fades briefly. No Activity recreation, receiver restart, system brightness change or projection settings change. Policy resets when dashboard is hidden. Manual mode and thresholds persist locally. Absence of light sensor requires manual mode and is shown unavailable in System. Phone light sensors are never used. Pure hysteresis tests are not physical ambient-light calibration. No claim of glare safety without owner review.
