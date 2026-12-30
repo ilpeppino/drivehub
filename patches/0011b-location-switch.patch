@@ -1,0 +1,29 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+index 640e586..afe817d 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+@@ -26,6 +26,7 @@ internal class DashboardGps(private val context: Context, private val publish: (
+     private var used: Int? = null
+     private val listener = object : LocationListener {
+         override fun onLocationChanged(location: Location) {
++            if (!enabled()) { last = null; update(); return }
+             val age = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000_000
+             if (age < 0 || age > 10 || location.provider != LocationManager.GPS_PROVIDER) return
+             last = Location(location)
+@@ -78,8 +79,15 @@ internal class DashboardGps(private val context: Context, private val publish: (
+         visible = null
+         used = null
+     }
++    private fun enabled(): Boolean =
++        (Build.VERSION.SDK_INT < 28 || manager.isLocationEnabled) &&
++            manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
++
+     private fun update() {
+-        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
++        if (!enabled()) {
++            last = null
++            visible = null
++            used = null
+             publish(DashboardFix("GPS disabled")); return
+         }
+         val l = last
