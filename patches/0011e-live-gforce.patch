@@ -1,0 +1,138 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index 8693c93..94bb6ad 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -12,6 +12,9 @@ import kotlin.math.*
+ 
+ /** Visual-only dashboard. No permissions, listeners, timers, storage or receiver ownership. */
+ class SensorDashboard(context: Context) : LinearLayout(context) {
++    private var motion: DashboardMotion? = null
++    private var motionReading = MotionReading()
++    private val movementTrail = java.util.ArrayDeque<Pair<Float,Float>>()
+     private var live = true
+     private var fix = DashboardFix()
+     private val telemetry = TelemetryStore.get(context)
+@@ -21,7 +24,8 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         fix = next
+         if (live) {
+             sample = sample.copy(speed = next.speed, course = next.course, accuracy = next.accuracy,
+-                motion = false, stale = next.state != "GPS fix")
++                motion = motionReading.lateral != null, lateral = motionReading.lateral ?: 0f,
++                longitudinal = motionReading.longitudinal ?: 0f, stale = next.state != "GPS fix")
+             render()
+         }
+     }
+@@ -65,7 +69,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         val fixture = Button(context).apply {
+             text = "GPS / simulated scenarios"
+             setOnClickListener {
+-                AlertDialog.Builder(context).setTitle("Simulated telemetry")
++                AlertDialog.Builder(context).setTitle("Telemetry source")
+                     .setSingleChoiceItems((listOf("Live tablet GPS") + if (BuildConfig.DEBUG) TelemetrySimulation.names else emptyList<String>()).toTypedArray(), if (live) 0 else scenario + 1) { d, selected ->
+                         live = selected == 0
+                         if (live && android.os.Build.VERSION.SDK_INT >= 23 &&
+@@ -82,6 +86,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                     }.show()
+             }
+         }
++        fixture.setOnLongClickListener { calibrationDialog(); true }
+         controls.addView(fixture, LayoutParams(0, dp(48), 1f))
+         val appearance = Button(context).apply {
+             text = "Day / Night"
+@@ -94,6 +99,18 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+         footer.textSize = 13f
+         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
++        motion = DashboardMotion(context) { next ->
++            motionReading = next
++            if (live) {
++                sample = sample.copy(motion = next.lateral != null,
++                    lateral = next.lateral ?: 0f, longitudinal = next.longitudinal ?: 0f)
++                if (next.lateral != null && next.longitudinal != null) {
++                    movementTrail.addLast(next.lateral to next.longitudinal)
++                    while (movementTrail.size > 20) movementTrail.removeFirst()
++                } else movementTrail.clear()
++                if (page == 0) canvasView.invalidate()
++            }
++        }
+         render()
+     }
+ 
+@@ -103,6 +120,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         syncGps()
+     }
+     override fun onDetachedFromWindow() {
++        motion?.stop()
+         if (subscribed) telemetry.unsubscribe(telemetryChanged)
+         subscribed = false
+         (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.removeObserver(lifecycleObserver)
+@@ -120,10 +138,38 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         val foreground = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
+             ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+         val needed = live && isShown && windowVisibility == VISIBLE && foreground
++        if (needed) motion?.start() else motion?.stop()
+         if (needed && !subscribed) { subscribed = true; telemetry.subscribe(telemetryChanged) }
+         else if (!needed && subscribed) { subscribed = false; telemetry.unsubscribe(telemetryChanged) }
+     }
+ 
++    private fun calibrationDialog() {
++        AlertDialog.Builder(context).setTitle("Motion calibration")
++            .setMessage("Park safely and keep the mounted tablet still. Stationary calibration finds gravity and bias only. You must identify vehicle-forward separately. Recalibrate after every mounting change. Long-press the source control to return here.")
++            .setNegativeButton("Cancel",null)
++            .setNeutralButton("Invalidate") { _, _ -> motion?.invalidate() }
++            .setPositiveButton("Choose forward") { _, _ ->
++                AlertDialog.Builder(context).setTitle("Which direction points vehicle-forward?")
++                    .setItems(arrayOf("Toward screen top","Toward screen right","Toward screen bottom","Toward screen left",
++                        "Away from screen","Toward viewer")) { _, index ->
++                        val rotation = if (android.os.Build.VERSION.SDK_INT >= 17) display?.rotation ?: 0 else 0
++                        val top = when(rotation) {
++                            1 -> Vector3(-1.0,0.0,0.0); 2 -> Vector3(0.0,-1.0,0.0)
++                            3 -> Vector3(1.0,0.0,0.0); else -> Vector3(0.0,1.0,0.0)
++                        }
++                        val right = when(rotation) {
++                            1 -> Vector3(0.0,1.0,0.0); 2 -> Vector3(-1.0,0.0,0.0)
++                            3 -> Vector3(0.0,-1.0,0.0); else -> Vector3(1.0,0.0,0.0)
++                        }
++                        val hint = when(index) {
++                            0 -> top; 1 -> right; 2 -> top * -1.0; 3 -> right * -1.0
++                            4 -> Vector3(0.0,0.0,-1.0); else -> Vector3(0.0,0.0,1.0)
++                        }
++                        motion?.calibrate(hint)
++                    }.show()
++            }.show()
++    }
++
+     private fun render() {
+         setBackgroundColor(ground)
+         heading.setTextColor(ink)
+@@ -135,7 +181,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+         }
+         footer.setTextColor(muted)
+-        footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trip ${if (telemetry.recording) "recording" else "stopped"} · motion uncalibrated" else "SIMULATED  ·  ${sample.scenario}     •     " +
++        footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trip ${if (telemetry.recording) "recording" else "stopped"} · ${motionReading.state}" else "SIMULATED  ·  ${sample.scenario}     •     " +
+             (if (sample.phone) "Phone connected" else "Phone disconnected") +
+             "     •     Battery ${sample.battery}%"
+         val scrollPosition = (body.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+@@ -384,14 +430,17 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             text(canvas,"L",gx-radius-10,cy+4,12f,muted,true)
+             text(canvas,"R",gx+radius+10,cy+4,12f,muted,true)
+             if (sample.motion) {
+-                for (i in 0..7) {
+-                    paint.apply { color=accent; alpha=35+i*25; style=Paint.Style.FILL }
+-                    canvas.drawCircle(gx+sample.lateral*radius*2*i/7,cy-sample.longitudinal*radius*2*i/7,3f+i*.4f,paint)
++                val trail = if (live) movementTrail.toList()
++                    else (0..7).map { sample.lateral * it / 7 to sample.longitudinal * it / 7 }
++                trail.forEachIndexed { index, point ->
++                    paint.apply { color=accent; alpha=(40+215*(index+1)/trail.size); style=Paint.Style.FILL }
++                    canvas.drawCircle(gx+point.first.coerceIn(-.5f,.5f)*radius*2,
++                        cy-point.second.coerceIn(-.5f,.5f)*radius*2,4f,paint)
+                 }
+                 paint.alpha=255
+             }
+             text(canvas,if (sample.motion) "%.2f g".format(java.util.Locale.US,hypot(sample.lateral,sample.longitudinal)) else "Unavailable",
+-                gx,primary-24,18f,accent,true)
++                gx,primary-12,16f,accent,true)
+             val labels = listOf("TRIP DISTANCE","ELAPSED","AVERAGE SPEED","ALTITUDE")
+             val values = if (live) listOf(distance(telemetry.trip.totals.meters),time(telemetry.trip.totals.elapsed),"%.1f km/h".format(java.util.Locale.US,telemetry.trip.totals.averageKmh),fix.altitude?.let { "$it m" } ?: "—") else listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
+             val sw=(w-gap*3)/4
