@@ -1,0 +1,60 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index 6d7388b..678388a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -1253,7 +1253,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+         lifecycleScope.launch {
+             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                 App.provide(this@AapProjectionActivity).nightOverlayState.content.collect {
+-                    driveHubBar.updateGuidance(it.navigation)
++                    driveHubBar.updateContent(it)
+                 }
+             }
+         }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index c248b5c..8d1db78 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -26,6 +26,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+     }
+ 
+     private val turn = AppCompatImageView(context)
++    private var mediaText = ""
+     private var guidance: NightOverlayState.Navigation? = null
+     private val following = AppCompatImageView(context)
+     private val thenLabel = TextView(context)
+@@ -111,7 +112,14 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+         panel.visibility = if (showingPanel) View.VISIBLE else View.GONE
+     }
+ 
+-    fun updateGuidance(next: NightOverlayState.Navigation?) {
++    fun updateContent(content: NightOverlayState.Content) {
++        mediaText = listOf(content.title.trim(), content.artist.trim())
++            .filter { it.isNotBlank() }.joinToString(" · ")
++        updateGuidance(content.navigation)
++        renderContext()
++    }
++
++    private fun updateGuidance(next: NightOverlayState.Navigation?) {
+         if (guidance == next) return
+         // A single debug marker per availability change, without names, directions or distances.
+         if (com.andrerinas.openheadunit.BuildConfig.DEBUG &&
+@@ -139,7 +147,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+         if (second == null) following.setImageDrawable(null)
+         else following.setImageResource(maneuverDrawable(second))
+         contextLine.text = when {
+-            !showingPanel && guidance == null -> "Demo   Midnight Drive   ·   ◀   Ⅱ   ▶"
++            !showingPanel && guidance == null -> mediaText.ifBlank { context.getString(R.string.drivehub_no_media) }
+             line.icon == null && line.distance == null && line.text.isBlank() -> context.getString(R.string.drivehub_no_guidance)
+             else -> line.text
+         }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 05ba3fe..5ca32b6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2251,4 +2251,5 @@
+     <string name="mic_device_type_builtin">Built-in</string>
+     <string name="drivehub_no_guidance">No turn guidance</string>
+     <string name="drivehub_then">then</string>
++    <string name="drivehub_no_media">Media information unavailable</string>
+ </resources>

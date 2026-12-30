@@ -1,0 +1,7 @@
+# 0.0.10 live media candidate
+
+Projection shows title and artist from NightOverlayState when guidance is absent. Guidance retains priority on projection and local panels. Empty metadata or retired sessions produce Media information unavailable. Receiver playback controls and demo panels retain their current behavior.
+
+Apply 0010 after all 0009 patches. Candidate includes the host-tested 0009a and 0009b repairs. Build and 11 focused tests passed. Tablet absent from ADB, installation and live playback pending. APK SHA256 0d15e7d98151fce6b17405e8b41fc6e14c21dd0d3affd31622a9e100d8a82516.
+
+While stationary verify title changes, missing artist, track replacement, active guidance priority, cancellation revealing latest media, disconnect clearing and phone-to-Volvo playback continuity. No toolbar transport control implemented in this phase.
