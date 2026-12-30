@@ -1,0 +1,522 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 073b4c1..df29863 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -115,6 +115,8 @@
+         android:maxSdkVersion="32"
+         tools:ignore="ProtectedPermissions" />
+ 
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
++
+     <application
+         android:name=".App"
+         android:allowBackup="@bool/allow_backup"
+@@ -286,6 +288,7 @@
+             android:windowSoftInputMode="adjustResize"
+             android:theme="@style/AppTheme" />
+ 
++        <service android:name=".aap.TripRecordingService" android:exported="false" android:foregroundServiceType="location" />
+         <service
+             android:name=".aap.AapService"
+             android:exported="false"
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+index afe817d..0ec82c3 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
+ 
+ internal data class DashboardFix(
+     val state: String = "Waiting for GPS",
+-    val speed: Int? = null, val course: Int? = null, val altitude: Int? = null,
++    val speed: Int? = null, val speedMps: Float? = null, val course: Int? = null, val altitude: Int? = null,
+     val accuracy: String = "Unavailable", val vertical: String = "Unavailable",
+     val speedAccuracy: String = "Unavailable", val bearingAccuracy: String = "Unavailable",
+     val visible: Int? = null, val used: Int? = null, val ageSeconds: Long? = null
+@@ -71,7 +71,7 @@ internal class DashboardGps(private val context: Context, private val publish: (
+         running = false
+         handler.removeCallbacks(tick)
+         if (registered) {
+-            manager.removeUpdates(listener)
++            try { manager.removeUpdates(listener) } catch (_: SecurityException) {}
+             if (Build.VERSION.SDK_INT >= 24 && satellites != null) manager.unregisterGnssStatusCallback(satellites)
+         }
+         registered = false
+@@ -101,6 +101,7 @@ internal class DashboardGps(private val context: Context, private val publish: (
+             (Build.VERSION.SDK_INT < 26 || !l.hasBearingAccuracy() || l.bearingAccuracyDegrees in 0f..30f) }
+         publish(DashboardFix(
+             state = when { l == null -> "Waiting for GPS"; !fresh -> "GPS stale"; !accurate -> "GPS accuracy poor"; else -> "GPS fix" },
++            speedMps = speed,
+             speed = speed?.let { kotlin.math.round(it * 3.6f).toInt() },
+             course = course?.toInt(),
+             altitude = l?.altitude?.takeIf { valid && l.hasAltitude() && it.isFinite() }?.toInt(),
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index e546b8b..8693c93 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -14,7 +14,17 @@ import kotlin.math.*
+ class SensorDashboard(context: Context) : LinearLayout(context) {
+     private var live = true
+     private var fix = DashboardFix()
+-    private var gps: DashboardGps? = null
++    private val telemetry = TelemetryStore.get(context)
++    private var subscribed = false
++    private val telemetryChanged: () -> Unit = {
++        val next = telemetry.fix
++        fix = next
++        if (live) {
++            sample = sample.copy(speed = next.speed, course = next.course, accuracy = next.accuracy,
++                motion = false, stale = next.state != "GPS fix")
++            render()
++        }
++    }
+     private val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncGps() }
+     private var page = 0
+     private var scenario = 1
+@@ -84,15 +94,6 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+         footer.textSize = 13f
+         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
+-        gps = DashboardGps(context) { next ->
+-            if (fix == next) return@DashboardGps
+-            fix = next
+-            if (live) {
+-                sample = sample.copy(speed = next.speed, course = next.course, accuracy = next.accuracy,
+-                    motion = false, stale = next.state != "GPS fix")
+-                render()
+-            }
+-        }
+         render()
+     }
+ 
+@@ -102,7 +103,8 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         syncGps()
+     }
+     override fun onDetachedFromWindow() {
+-        gps?.stop()
++        if (subscribed) telemetry.unsubscribe(telemetryChanged)
++        subscribed = false
+         (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.removeObserver(lifecycleObserver)
+         super.onDetachedFromWindow()
+     }
+@@ -117,7 +119,9 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     private fun syncGps() {
+         val foreground = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
+             ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+-        if (live && isShown && windowVisibility == VISIBLE && foreground) gps?.start() else gps?.stop()
++        val needed = live && isShown && windowVisibility == VISIBLE && foreground
++        if (needed && !subscribed) { subscribed = true; telemetry.subscribe(telemetryChanged) }
++        else if (!needed && subscribed) { subscribed = false; telemetry.unsubscribe(telemetryChanged) }
+     }
+ 
+     private fun render() {
+@@ -131,7 +135,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+         }
+         footer.setTextColor(muted)
+-        footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trips and motion unavailable" else "SIMULATED  ·  ${sample.scenario}     •     " +
++        footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trip ${if (telemetry.recording) "recording" else "stopped"} · motion uncalibrated" else "SIMULATED  ·  ${sample.scenario}     •     " +
+             (if (sample.phone) "Phone connected" else "Phone disconnected") +
+             "     •     Battery ${sample.battery}%"
+         val scrollPosition = (body.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+@@ -147,7 +151,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             body.addView(scroll)
+             scroll.post { scroll.scrollTo(0, scrollPosition) }
+             if (page == 1) {
+-                if (live) section(rows, "Trip computer", listOf("Trip recording" to "Not implemented")) else trip(rows)
++                if (live) liveTrip(rows) else trip(rows)
+             } else system(rows)
+         }
+     }
+@@ -176,6 +180,86 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         }
+     }
+ 
++    private fun time(seconds: Double): String {
++        val total = seconds.toLong().coerceAtLeast(0)
++        return "%02d:%02d:%02d".format(java.util.Locale.US, total / 3600, total / 60 % 60, total % 60)
++    }
++    private fun distance(meters: Double) = "%.2f km".format(java.util.Locale.US, meters / 1000)
++    private fun speed(mps: Double) = "%.1f km/h".format(java.util.Locale.US, mps * 3.6)
++    private fun record(auto: Boolean) {
++        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) !=
++            android.content.pm.PackageManager.PERMISSION_GRANTED) {
++            Toast.makeText(context, "Select Live tablet GPS and allow precise location first", Toast.LENGTH_LONG).show()
++            return
++        }
++        try {
++            androidx.core.content.ContextCompat.startForegroundService(context,
++                android.content.Intent(context, TripRecordingService::class.java).putExtra("auto",auto))
++        } catch (_: RuntimeException) {
++            Toast.makeText(context, "Recording could not start; reopen DriveHub and check permissions", Toast.LENGTH_LONG).show()
++        }
++    }
++    private fun confirm(title: String, action: () -> Unit) {
++        AlertDialog.Builder(context).setTitle(title).setMessage("This changes locally stored trip information.")
++            .setNegativeButton("Cancel",null).setPositiveButton("Confirm") { _, _ -> action(); render() }.show()
++    }
++    private fun liveTrip(rows: LinearLayout) {
++        val t = telemetry.trip.totals
++        section(rows, "Trip A · ${if (telemetry.recording) "Recording" else if (telemetry.recovered) "Recovered · paused" else "Stopped"}",
++            listOf(
++                "Started" to if (t.started > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(t.started)) else "—",
++                "Elapsed / moving / stationary" to "${time(t.elapsed)} / ${time(t.moving)} / ${time(t.stationary)}",
++                "GPS unknown time" to time(t.unknown),
++                "Distance" to distance(t.meters),
++                "Average / moving average" to "%.1f / %.1f km/h".format(java.util.Locale.US,t.averageKmh,t.movingAverageKmh),
++                "Maximum valid speed" to speed(t.maxMps),
++                "Elevation gain / loss" to "Unavailable · filtering not validated"))
++        val actions = LinearLayout(context)
++        listOf("Start / Resume", "Stop", "Reset A").forEachIndexed { index, label ->
++            actions.addView(Button(context).apply {
++                text = label
++                setOnClickListener {
++                    when(index) {
++                        0 -> record(false)
++                        1 -> { telemetry.stopRecording(); context.stopService(android.content.Intent(context,TripRecordingService::class.java)); render() }
++                        2 -> confirm("Reset Trip A?") { telemetry.resetA() }
++                    }
++                }
++            }, LayoutParams(0,dp(48),1f))
++        }
++        rows.addView(actions)
++        section(rows,"Trip B · Since manual reset",listOf(
++            "Distance / elapsed" to "${distance(telemetry.tripB.meters)} / ${time(telemetry.tripB.elapsed)}",
++            "DriveHub odometer · app only" to distance(telemetry.odometerMeters),
++            "Auto detection" to if (telemetry.automatic) "Armed · ${telemetry.autoStartMps} m/s / ${telemetry.autoStopSeconds} s stop" else "Off",
++            "Storage" to (telemetry.persistenceError ?: "Local aggregates · no coordinates")))
++        val options = Button(context).apply {
++            text = "Trip options"
++            setOnClickListener {
++                AlertDialog.Builder(context).setItems(arrayOf("Enable automatic recording", "Reset Trip B", "Delete all journey data")) { _, which ->
++                    when(which) {
++                        0 -> AlertDialog.Builder(context).setTitle("Automatic recording")
++                            .setMessage("Uses GPS until you press Stop, including in the background. Starts after 10 s above the chosen speed; stops after continuous valid low speed. Stationary does not mean parked.")
++                            .setSingleChoiceItems(arrayOf("2 m/s · stop after 120 s","3 m/s · stop after 180 s"),0) { d,i ->
++                                telemetry.autoStartMps = if(i==0) 2.0 else 3.0
++                                telemetry.autoStopSeconds = if(i==0) 120 else 180
++                                record(true); d.dismiss()
++                            }.setNegativeButton("Cancel",null).show()
++                        1 -> confirm("Reset Trip B?") { telemetry.resetB() }
++                        2 -> confirm("Delete all local trips and app odometer?") {
++                            telemetry.deleteAll()
++                            context.stopService(android.content.Intent(context,TripRecordingService::class.java))
++                        }
++                    }
++                }.show()
++            }
++        }
++        rows.addView(options)
++        section(rows,"Previous trips · Last 20",telemetry.previous.map {
++            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.started)) to "${distance(it.meters)} · ${time(it.elapsed)}"
++        }.ifEmpty { listOf("Saved journeys" to "None") })
++    }
++
+     private fun trip(rows: LinearLayout) {
+         section(rows, "Trip A · Current journey", listOf(
+             "Started" to "Today · 14:05", "Elapsed / moving / stationary" to "32:00 / 28:00 / 04:00",
+@@ -309,7 +393,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             text(canvas,if (sample.motion) "%.2f g".format(java.util.Locale.US,hypot(sample.lateral,sample.longitudinal)) else "Unavailable",
+                 gx,primary-24,18f,accent,true)
+             val labels = listOf("TRIP DISTANCE","ELAPSED","AVERAGE SPEED","ALTITUDE")
+-            val values = if (live) listOf("—","—","—",fix.altitude?.let { "$it m" } ?: "—") else listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
++            val values = if (live) listOf(distance(telemetry.trip.totals.meters),time(telemetry.trip.totals.elapsed),"%.1f km/h".format(java.util.Locale.US,telemetry.trip.totals.averageKmh),fix.altitude?.let { "$it m" } ?: "—") else listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
+             val sw=(w-gap*3)/4
+             for(i in 0..3) {
+                 card(canvas,i*(sw+gap),primary,sw,secondary-12)
+@@ -318,7 +402,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+             val top=primary+secondary
+             card(canvas,0f,top,w,h-top-5)
+-            val samples=if (live) List<Float?>(61) { null } else TelemetrySimulation.history(scenario)
++            val samples=if (live) telemetry.history() else TelemetrySimulation.history(scenario)
+             text(canvas,"SPEED HISTORY · LAST 5 MIN",18f,top+28,14f,muted)
+             text(canvas,"Peak  ${samples.filterNotNull().maxOrNull()?.roundToInt() ?: "—"} km/h",w-180,top+28,14f,accent)
+             val left=55f; val right=w-25; val bottom=h-35; val chartTop=top+48
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt
+new file mode 100644
+index 0000000..25f9dfb
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt
+@@ -0,0 +1,152 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.os.SystemClock
++import android.util.AtomicFile
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++import java.util.concurrent.Executors
++
++/** Main-thread owner. GPS acquisition survives panel switches only during explicit recording. */
++internal class TelemetryStore private constructor(private val context: Context) {
++    var fix = DashboardFix()
++        private set
++    val trip = TripEngine()
++    var tripB = TripTotals()
++        private set
++    var odometerMeters = 0.0
++        private set
++    var recording = false
++        private set
++    var monitoring = false
++        private set
++    var recovered = false
++        private set
++    var automatic = false
++        private set
++    var autoStartMps = 2.0
++    var autoStopSeconds = 120
++    var persistenceError: String? = null
++        private set
++    val previous = mutableListOf<TripTotals>()
++    private val callbacks = linkedSetOf<() -> Unit>()
++    private val gps = DashboardGps(context) { next -> onFix(next) }
++    private val file = AtomicFile(File(context.filesDir, "drivehub-trips.json"))
++    private val writer = Executors.newSingleThreadExecutor()
++    private var lastSave = 0L
++    private var movingSince: Long? = null
++    private var stoppedSince: Long? = null
++    private val history = java.util.ArrayDeque<Pair<Long, Float?>>()
++    init { load() }
++    fun subscribe(callback: () -> Unit) { callbacks.add(callback); sync(); callback() }
++    fun unsubscribe(callback: () -> Unit) { callbacks.remove(callback); sync() }
++    private fun sync() {
++        if (callbacks.isNotEmpty() || monitoring) gps.start()
++        else { gps.stop(); fix = DashboardFix(); trip.breakContinuity() }
++    }
++    fun history(): List<Float?> {
++        val now = SystemClock.elapsedRealtime()
++        return (0..60).map { bin ->
++            val t = now - (60 - bin) * 5000L
++            history.lastOrNull { it.first <= t && t - it.first < 5000 }?.second
++        }
++    }
++    private fun onFix(next: DashboardFix) {
++        fix = next
++        val now = SystemClock.elapsedRealtime()
++        val speed = next.speedMps?.toDouble()
++        history.addLast(now to speed?.let { (it * 3.6).toFloat() })
++        while (history.size > 310 || history.peekFirst()?.first?.let { now - it > 305000 } == true) history.removeFirst()
++        if (monitoring && automatic) {
++            movingSince = if (speed != null && speed >= autoStartMps) movingSince ?: now else null
++            stoppedSince = if (speed != null && speed < .5) stoppedSince ?: now else null
++            if (!recording && movingSince?.let { now - it >= 10000 } == true) begin()
++            if (recording && stoppedSince?.let { now - it >= autoStopSeconds * 1000L } == true) finish()
++        }
++        if (recording) {
++            val before = trip.totals
++            trip.update(now, speed)
++            val delta = trip.totals.meters - before.meters
++            odometerMeters += delta
++            tripB = tripB.copy(
++                meters = tripB.meters + delta,
++                elapsed = tripB.elapsed + trip.totals.elapsed - before.elapsed,
++                moving = tripB.moving + trip.totals.moving - before.moving,
++                stationary = tripB.stationary + trip.totals.stationary - before.stationary,
++                unknown = tripB.unknown + trip.totals.unknown - before.unknown,
++                maxMps = maxOf(tripB.maxMps, trip.totals.maxMps)
++            )
++        }
++        if (monitoring && now - lastSave >= 5000) save()
++        callbacks.toList().forEach { it() }
++    }
++    fun enableRecording(auto: Boolean) {
++        monitoring = true; automatic = auto; recovered = false
++        movingSince = null; stoppedSince = null
++        if (!auto) {
++            if (trip.totals.started == 0L) trip.reset(System.currentTimeMillis())
++            recording = true
++            trip.breakContinuity()
++        }
++        sync(); save()
++    }
++    private fun begin() { trip.reset(System.currentTimeMillis()); recording = true; save() }
++    private fun finish() {
++        if (recording) {
++            previous.add(0, trip.totals)
++            while (previous.size > 20) previous.removeAt(previous.lastIndex)
++        }
++        recording = false; trip.breakContinuity(); movingSince = null; save()
++    }
++    fun stopRecording() { finish(); monitoring = false; automatic = false; sync(); save() }
++    fun resetA() { trip.reset(if (recording) System.currentTimeMillis() else 0); save(); notifyUi() }
++    fun resetB() { tripB = TripTotals(); save(); notifyUi() }
++    fun deleteAll() {
++        stopRecording(); trip.reset(0); tripB = TripTotals(); odometerMeters = 0.0
++        previous.clear(); history.clear(); save(); notifyUi()
++    }
++    private fun notifyUi() { callbacks.toList().forEach { it() } }
++    private fun json(t: TripTotals) = JSONObject().put("start", t.started).put("meters",t.meters)
++        .put("elapsed",t.elapsed).put("moving",t.moving).put("stationary",t.stationary)
++        .put("unknown",t.unknown).put("max",t.maxMps)
++    private fun totals(j: JSONObject) = TripTotals(j.optLong("start"), j.optDouble("meters",0.0),
++        j.optDouble("elapsed",0.0),j.optDouble("moving",0.0),j.optDouble("stationary",0.0),
++        j.optDouble("unknown",0.0),j.optDouble("max",0.0))
++    private fun load() {
++        try {
++            if (!file.baseFile.exists()) return
++            val j = JSONObject(file.openRead().bufferedReader().use { it.readText() })
++            val saved = totals(j.getJSONObject("a"))
++            // Resume requires explicit consent. Time during process death is not observed.
++            trip.restore(saved)
++            tripB = totals(j.getJSONObject("b"))
++            odometerMeters = j.optDouble("odometer",0.0)
++            recovered = j.optBoolean("recording")
++            val list = j.optJSONArray("previous") ?: JSONArray()
++            for (i in 0 until minOf(list.length(),20)) previous.add(totals(list.getJSONObject(i)))
++        } catch (_: Exception) { persistenceError = "Stored trip could not be read" }
++    }
++    private fun save() {
++        lastSave = SystemClock.elapsedRealtime()
++        val payload = JSONObject().put("a",json(trip.totals)).put("b",json(tripB))
++            .put("odometer",odometerMeters).put("recording",recording)
++            .put("previous",JSONArray(previous.map { json(it) })).toString()
++        writer.execute {
++            var stream: java.io.FileOutputStream? = null
++            try {
++                stream = file.startWrite()
++                stream.write(payload.toByteArray(Charsets.UTF_8)); file.finishWrite(stream)
++            } catch (_: Exception) {
++                if (stream != null) file.failWrite(stream)
++                android.os.Handler(android.os.Looper.getMainLooper()).post { persistenceError = "Trip save failed" }
++            }
++        }
++    }
++    companion object {
++        @Volatile private var instance: TelemetryStore? = null
++        fun get(context: Context): TelemetryStore = instance ?: synchronized(this) {
++            instance ?: TelemetryStore(context.applicationContext).also { instance = it }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt
+new file mode 100644
+index 0000000..08ca0be
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt
+@@ -0,0 +1,45 @@
++package com.andrerinas.openheadunit.aap
++
++/** Elapsed time is monotonic. Coordinates are deliberately absent. */
++internal data class TripTotals(
++    val started: Long = 0, val meters: Double = 0.0, val elapsed: Double = 0.0,
++    val moving: Double = 0.0, val stationary: Double = 0.0,
++    val unknown: Double = 0.0, val maxMps: Double = 0.0
++) {
++    val averageKmh get() = if (elapsed > 0) meters / elapsed * 3.6 else 0.0
++    val movingAverageKmh get() = if (moving > 0) meters / moving * 3.6 else 0.0
++}
++
++internal class TripEngine(initial: TripTotals = TripTotals()) {
++    var totals = initial
++        private set
++    private var previousMs: Long? = null
++    private var previousSpeed: Double? = null
++    fun restore(saved: TripTotals) { totals = saved; breakContinuity() }
++    fun breakContinuity() { previousMs = null; previousSpeed = null }
++    fun reset(started: Long) { totals = TripTotals(started); breakContinuity() }
++    fun update(nowMs: Long, speedMps: Double?) {
++        val speed = speedMps?.takeIf { it.isFinite() && it in 0.0..70.0 }
++        val before = previousMs
++        if (before != null && nowMs <= before) return
++        val dt = before?.let { (nowMs - it) / 1000.0 } ?: 0.0
++        val old = previousSpeed
++        val accelerationPlausible = old != null && speed != null && dt > 0 &&
++            kotlin.math.abs(speed - old) / dt <= 6.0
++        val continuous = dt in 0.001..10.0 && accelerationPlausible
++        val moving = continuous && speed!! >= 1.0 && old!! >= 1.0
++        val stopped = continuous && speed!! < 0.5 && old!! < 0.5
++        // Integration of GNSS speed avoids stationary coordinate jitter. Never bridge a gap.
++        val distance = if (moving) (old!! + speed!!) * .5 * dt else 0.0
++        totals = totals.copy(
++            meters = totals.meters + distance,
++            elapsed = totals.elapsed + dt,
++            moving = totals.moving + if (moving) dt else 0.0,
++            stationary = totals.stationary + if (stopped) dt else 0.0,
++            unknown = totals.unknown + if (!moving && !stopped) dt else 0.0,
++            maxMps = maxOf(totals.maxMps, speed ?: 0.0)
++        )
++        previousMs = nowMs
++        previousSpeed = speed
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/TripRecordingService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/TripRecordingService.kt
+new file mode 100644
+index 0000000..e6010db
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/TripRecordingService.kt
+@@ -0,0 +1,41 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.*
++import android.content.Intent
++import android.os.Build
++import android.os.IBinder
++import android.Manifest
++import android.content.pm.PackageManager
++import androidx.core.app.NotificationCompat
++import androidx.core.content.ContextCompat
++import com.andrerinas.openheadunit.R
++
++class TripRecordingService : Service() {
++    override fun onBind(intent: Intent?): IBinder? = null
++    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
++        val store = TelemetryStore.get(this)
++        if (intent?.action == "stop") { store.stopRecording(); stopSelf(); return START_NOT_STICKY }
++        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
++            stopSelf(); return START_NOT_STICKY
++        }
++        if (Build.VERSION.SDK_INT >= 26) {
++            getSystemService(NotificationManager::class.java).createNotificationChannel(
++                NotificationChannel("drivehub_trip", "DriveHub trip recording", NotificationManager.IMPORTANCE_LOW))
++        }
++        val stop = PendingIntent.getService(this, 110,
++            Intent(this, TripRecordingService::class.java).setAction("stop"),
++            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
++        val notification = NotificationCompat.Builder(this,"drivehub_trip")
++            .setSmallIcon(R.drawable.ic_sym_navigation).setContentTitle("DriveHub trip recording")
++            .setContentText("Tablet GPS active · Stop to end recording")
++            .setOngoing(true).addAction(0,"Stop",stop).build()
++        try {
++            if (Build.VERSION.SDK_INT >= 29) startForeground(110, notification,
++                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
++            else startForeground(110,notification)
++            store.enableRecording(intent?.getBooleanExtra("auto",false) == true)
++        } catch (_: SecurityException) { stopSelf() }
++        return START_NOT_STICKY
++    }
++    override fun onDestroy() { TelemetryStore.get(this).stopRecording(); super.onDestroy() }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/TripEngineTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/TripEngineTest.kt
+new file mode 100644
+index 0000000..1d86356
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/TripEngineTest.kt
+@@ -0,0 +1,26 @@
++package com.andrerinas.openheadunit.aap
++import org.junit.Assert.*
++import org.junit.Test
++
++class TripEngineTest {
++    @Test fun integratesSpeedWithoutStationaryDriftOrDuplicateSamples() {
++        val engine=TripEngine()
++        engine.reset(1)
++        engine.update(1000,10.0); engine.update(2000,10.0)
++        assertEquals(10.0,engine.totals.meters,0.001)
++        engine.update(2000,10.0)
++        assertEquals(10.0,engine.totals.meters,0.001)
++        engine.update(3000,null); engine.update(4000,10.0)
++        assertEquals(10.0,engine.totals.meters,0.001)
++        engine.breakContinuity(); engine.update(500000,0.1); engine.update(501000,0.2)
++        assertEquals(10.0,engine.totals.meters,0.001)
++        assertEquals(1.0,engine.totals.stationary,0.001)
++    }
++    @Test fun recoveryAndJumpsNeverInventDistance() {
++        val engine=TripEngine(TripTotals(meters=42.0))
++        engine.update(1000,2.0); engine.update(2000,60.0); engine.update(20000,60.0)
++        assertEquals(42.0,engine.totals.meters,0.001)
++        assertTrue(engine.totals.unknown>0)
++        engine.reset(100); assertEquals(0.0,engine.totals.meters,0.0)
++    }
++}
