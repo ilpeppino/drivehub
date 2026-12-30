@@ -1,0 +1,440 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index df29863..3dc0e4a 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -288,6 +288,13 @@
+             android:windowSoftInputMode="adjustResize"
+             android:theme="@style/AppTheme" />
+ 
++        <activity android:name=".aap.SensorDashboardActivity" android:label="DriveHub Sensors" android:theme="@style/AppTheme.Fullscreen"
++            android:exported="true" android:screenOrientation="sensorLandscape">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++        </activity>
+         <service android:name=".aap.TripRecordingService" android:exported="false" android:foregroundServiceType="location" />
+         <service
+             android:name=".aap.AapService"
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt
+index 808ad21..aebf97a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt
+@@ -30,7 +30,7 @@ internal class DashboardDiagnostics(private val context: Context) {
+         val now=SystemClock.elapsedRealtime()
+         if(now-last<5000 && rows.isNotEmpty()) return
+         val app=App.provide(context)
+-        val active=app.commManager.connectionState.value == CommManager.ConnectionState.Connected
++        val active=app.commManager.connectionState.value is CommManager.ConnectionState.TransportStarted
+         val health=app.videoDecoder.sessionHealth()
+         val fps=if(active && connected && now>last && health.framesRendered>=lastFrames)
+             "%.1f FPS".format(Locale.US,(health.framesRendered-lastFrames)*1000.0/(now-last)) else "Unavailable"
+@@ -98,14 +98,10 @@ internal class DashboardDiagnostics(private val context: Context) {
+     }
+     fun detailedInventory(): String {
+         val manager=context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+-        return manager.getSensorList(Sensor.TYPE_ALL).joinToString("
+-
+-") {
++        return manager.getSensorList(Sensor.TYPE_ALL).joinToString("\n\n") {
+             val mode=if(Build.VERSION.SDK_INT>=21) it.reportingMode.toString() else "Unavailable"
+             val maxDelay=if(Build.VERSION.SDK_INT>=21) it.maxDelay.toString() else "Unavailable"
+-            "${it.name} · ${it.vendor}
+-Type ${it.type}, mode $mode, resolution ${it.resolution}, range ${it.maximumRange}
+-minDelay ${it.minDelay} μs, maxDelay $maxDelay μs, power ${it.power} mA"
++            "${it.name} · ${it.vendor}\nType ${it.type}, mode $mode, resolution ${it.resolution}, range ${it.maximumRange}\nminDelay ${it.minDelay} μs, maxDelay $maxDelay μs, power ${it.power} mA"
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+index 0ec82c3..31d9617 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
+ 
+ internal data class DashboardFix(
+     val state: String = "Waiting for GPS",
+-    val speed: Int? = null, val speedMps: Float? = null, val course: Int? = null, val altitude: Int? = null,
++    val speed: Int? = null, val speedMps: Float? = null, val sampleElapsedMs: Long? = null, val course: Int? = null, val altitude: Int? = null,
+     val accuracy: String = "Unavailable", val vertical: String = "Unavailable",
+     val speedAccuracy: String = "Unavailable", val bearingAccuracy: String = "Unavailable",
+     val visible: Int? = null, val used: Int? = null, val ageSeconds: Long? = null
+@@ -102,6 +102,7 @@ internal class DashboardGps(private val context: Context, private val publish: (
+         publish(DashboardFix(
+             state = when { l == null -> "Waiting for GPS"; !fresh -> "GPS stale"; !accurate -> "GPS accuracy poor"; else -> "GPS fix" },
+             speedMps = speed,
++            sampleElapsedMs = if (valid) l?.elapsedRealtimeNanos?.div(1_000_000) else null,
+             speed = speed?.let { kotlin.math.round(it * 3.6f).toInt() },
+             course = course?.toInt(),
+             altitude = l?.altitude?.takeIf { valid && l.hasAltitude() && it.isFinite() }?.toInt(),
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+index c298565..f09a1b2 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+@@ -14,6 +14,7 @@ internal data class MotionReading(
+ internal class DashboardMotion(context: Context, private val changed: (MotionReading) -> Unit) : SensorEventListener {
+     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+     private val prefs = context.getSharedPreferences("drivehub-motion",Context.MODE_PRIVATE)
++    private var reading = MotionReading()
+     private var running = false
+     private var gravity: Vector3? = null
+     private var gravityAt = 0L
+@@ -35,6 +36,12 @@ internal class DashboardMotion(context: Context, private val changed: (MotionRea
+     private val gyroSensor = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+     private var status = "Calibration required"
+     init { load() }
++    fun current(): MotionReading {
++        val now = SystemClock.elapsedRealtime()
++        if (!running || now-linearAt !in 0..500 || now-gravityAt !in 0..500 || now-gyroAt !in 0..500)
++            return MotionReading("Motion data unavailable",lux=lux)
++        return reading
++    }
+     fun start() {
+         if(running) return
+         running=true
+@@ -50,21 +57,21 @@ internal class DashboardMotion(context: Context, private val changed: (MotionRea
+         running=false; manager.unregisterListener(this)
+         calibration.clear(); forwardHint=null
+         gravityAt=0; linearAt=0; gyroAt=0; luxAt=0; lux=null
+-        changed(MotionReading("Motion inactive"))
++        reading=MotionReading("Motion inactive"); changed(reading)
+     }
+     fun calibrate(hint: Vector3) {
+         axes=null; prefs.edit().remove("axes").apply()
+         calibration.clear(); forwardHint=hint; calibratedAt=SystemClock.elapsedRealtime()
+-        status="Hold still for 3 seconds"
++        status="Hold still for 3 seconds"; reading=MotionReading(status,lux=lux)
+     }
+     fun invalidate() {
+         axes=null; forwardHint=null; calibration.clear()
+         prefs.edit().remove("axes").apply(); status="Calibration required"
+-        changed(MotionReading(status,lux=lux))
++        reading=MotionReading(status,lux=lux); changed(reading)
+     }
+     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+         if(accuracy==SensorManager.SENSOR_STATUS_UNRELIABLE && sensor?.type != Sensor.TYPE_LIGHT) {
+-            axes=null; status="Motion accuracy unreliable"
++            invalidate(); status="Motion accuracy unreliable"
+         }
+     }
+     override fun onSensorChanged(event: SensorEvent) {
+@@ -113,10 +120,11 @@ internal class DashboardMotion(context: Context, private val changed: (MotionRea
+         val result=if(fresh && current!=null && tiltSince==null) current.project(linear) else null
+         if(result!=null) status="Calibrated · tablet estimate"
+         val valid=result?.takeIf { it.first.isFinite() && it.second.isFinite() && abs(it.first)<2 && abs(it.second)<2 }
+-        changed(MotionReading(
++        reading = MotionReading(
+             if(!fresh && forwardHint==null) "Motion data unavailable" else status,
+             valid?.first,valid?.second, lux
+-        ))
++        )
++        changed(reading)
+     }
+     private fun save() {
+         val a=axes ?: return
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index b6b52d5..8f9724c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -16,7 +16,7 @@ import androidx.appcompat.widget.AppCompatImageView
+ import kotlin.math.roundToInt
+ 
+ /** Local prototype. The receiver surface stays mounted underneath the mock panel. */
+-class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
++class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context, attrs) {
+     private enum class Tab(val icon: Int, val label: String, val sample: String) {
+         AUTO(R.drawable.ic_sym_navigation, "Android Auto", ""),
+         VLC(R.drawable.ic_play, "VLC on phone", "VLC  ·  Midnight Drive"),
+@@ -34,6 +34,8 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
+     private lateinit var sensors: View
++    var onProjectionRequested: (() -> Unit)? = null
++    fun showSensors() { select(Tab.SENSORS) }
+     private var current = Tab.AUTO
+     val showingPanel get() = current != Tab.AUTO
+ 
+@@ -101,6 +103,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+ 
+     private fun select(tab: Tab) {
+         if (tab == Tab.VIDEO) return
++        if (tab == Tab.AUTO && onProjectionRequested != null) { onProjectionRequested?.invoke(); return }
+         current = tab
+         Tab.entries.forEachIndexed { index, item ->
+             getChildAt(index).apply {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index 53181f3..ff657da 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -10,7 +10,7 @@ import androidx.appcompat.app.AlertDialog
+ import com.andrerinas.openheadunit.BuildConfig
+ import kotlin.math.*
+ 
+-/** Visual-only dashboard. No permissions, listeners, timers, storage or receiver ownership. */
++/** Native dashboard. Shared GPS/trips, visible-only motion/light, independent receiver ownership. */
+ class SensorDashboard(context: Context) : LinearLayout(context) {
+     private val diagnostics = DashboardDiagnostics(context)
+     private var motion: DashboardMotion? = null
+@@ -32,6 +32,11 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     }
+     private val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncGps() }
+     private var page = 0
++    private var contentKey = ""
++    private var contentRows: LinearLayout? = null
++    private var refreshOnly = false
++    private var sectionIndex = 0
++    private val sectionText = mutableListOf<List<TextView>>()
+     private var scenario = 1
+     private val appearancePrefs = context.getSharedPreferences("drivehub-appearance", Context.MODE_PRIVATE)
+     private var appearanceMode = appearancePrefs.getString("mode","night") ?: "night"
+@@ -56,7 +61,14 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                     }.start()
+                 }
+             }
+-            if(live) render()
++            if (live) {
++                val current = motion?.current() ?: MotionReading()
++                motionReading = current
++                sample = sample.copy(motion=current.lateral!=null,lateral=current.lateral ?: 0f,
++                    longitudinal=current.longitudinal ?: 0f)
++                if(current.lateral==null) movementTrail.clear()
++                render()
++            }
+             uiHandler.postDelayed(this,1000)
+         }
+     }
+@@ -237,6 +249,18 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trip ${if (telemetry.recording) "recording" else "stopped"} · ${motionReading.state}" else "SIMULATED  ·  ${sample.scenario}     •     " +
+             (if (sample.phone) "Phone connected" else "Phone disconnected") +
+             "     •     Battery ${sample.battery}%"
++        val key = "$page/$live/$night/$scenario/${telemetry.previous.size}"
++        if (key == contentKey) {
++            if (page == 0) { canvasView.invalidate(); return }
++            if (live && contentRows != null) {
++                refreshOnly = true; sectionIndex = 0
++                if (page == 1) liveTrip(contentRows!!) else system(contentRows!!)
++                refreshOnly = false
++                return
++            }
++        }
++        contentKey = key
++        sectionText.clear(); sectionIndex = 0; refreshOnly = false
+         val scrollPosition = (body.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+         body.removeAllViews()
+         if (page == 0) {
+@@ -246,6 +270,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         } else {
+             val scroll = ScrollView(context)
+             val rows = LinearLayout(context).apply { orientation = VERTICAL }
++            contentRows = rows
+             scroll.addView(rows)
+             body.addView(scroll)
+             scroll.post { scroll.scrollTo(0, scrollPosition) }
+@@ -256,6 +281,17 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     }
+ 
+     private fun section(parent: LinearLayout, title: String, entries: List<Pair<String, String>>) {
++        val values = listOf(title) + entries.flatMap { listOf(it.first,it.second) }
++        val index = sectionIndex++
++        if (refreshOnly) {
++            sectionText.getOrNull(index)?.forEachIndexed { i, text ->
++                val value = values.getOrNull(i).orEmpty()
++                if (text.text.toString() != value) text.text = value
++            }
++            return
++        }
++        val texts = mutableListOf<TextView>()
++        sectionText.add(texts)
+         val box = LinearLayout(context).apply {
+             orientation = VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12))
+             background = GradientDrawable().apply { setColor(card); cornerRadius = dp(12).toFloat() }
+@@ -264,15 +300,17 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             topMargin = dp(10)
+         })
+         box.addView(TextView(context).apply {
++            texts.add(this)
+             text = title; textSize = 17f; setTextColor(ink)
+             setPadding(0, 0, 0, dp(8))
+             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+         })
+         entries.forEach { (label, value) ->
+             val row = LinearLayout(context)
+-            row.addView(TextView(context).apply { text = label; textSize = 15f; setTextColor(muted) },
++            row.addView(TextView(context).apply { texts.add(this); text = label; textSize = 15f; setTextColor(muted) },
+                 LayoutParams(0, dp(32), 1f))
+             row.addView(TextView(context).apply {
++                texts.add(this)
+                 text = value; textSize = 16f; setTextColor(ink); gravity = Gravity.RIGHT
+             }, LayoutParams(0, dp(32), 1f))
+             box.addView(row)
+@@ -313,6 +351,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                 "Average / moving average" to "%.1f / %.1f km/h".format(java.util.Locale.US,t.averageKmh,t.movingAverageKmh),
+                 "Maximum valid speed" to speed(t.maxMps),
+                 "Elevation gain / loss" to "Unavailable · filtering not validated"))
++        if (!refreshOnly) {
+         val actions = LinearLayout(context)
+         listOf("Start / Resume", "Stop", "Reset A").forEachIndexed { index, label ->
+             actions.addView(Button(context).apply {
+@@ -327,11 +366,13 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }, LayoutParams(0,dp(48),1f))
+         }
+         rows.addView(actions)
++        }
+         section(rows,"Trip B · Since manual reset",listOf(
+             "Distance / elapsed" to "${distance(telemetry.tripB.meters)} / ${time(telemetry.tripB.elapsed)}",
+             "DriveHub odometer · app only" to distance(telemetry.odometerMeters),
+             "Auto detection" to if (telemetry.automatic) "Armed · ${telemetry.autoStartMps} m/s / ${telemetry.autoStopSeconds} s stop" else "Off",
+             "Storage" to (telemetry.persistenceError ?: "Local aggregates · no coordinates")))
++        if (!refreshOnly) {
+         val options = Button(context).apply {
+             text = "Trip options"
+             setOnClickListener {
+@@ -354,6 +395,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+         }
+         rows.addView(options)
++        }
+         section(rows,"Previous trips · Last 20",telemetry.previous.map {
+             java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.started)) to "${distance(it.meters)} · ${time(it.elapsed)}"
+         }.ifEmpty { listOf("Saved journeys" to "None") })
+@@ -395,6 +437,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                 "Lateral / longitudinal" to "${motionReading.lateral ?: "—"} / ${motionReading.longitudinal ?: "—"} g",
+                 "Ambient illuminance" to "${motionReading.lux?.let { "$it lx" } ?: "Unavailable"}"))
+             section(rows,"Sensor availability · Runtime",diagnostics.inventory())
++        if (!refreshOnly) {
+             rows.addView(Button(context).apply {
+                 text = "Sensor capabilities / Calibration"
+                 setOnClickListener {
+@@ -403,6 +446,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                         .setPositiveButton("Close",null).setNeutralButton("Calibrate") { _, _ -> calibrationDialog() }.show()
+                 }
+             })
++        }
+             return
+         }
+         section(rows, "GNSS · Simulated", listOf(
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboardActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboardActivity.kt
+new file mode 100644
+index 0000000..f4444a7
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboardActivity.kt
+@@ -0,0 +1,39 @@
++package com.andrerinas.openheadunit.aap
++
++import android.os.Bundle
++import android.content.Intent
++import android.widget.*
++import androidx.appcompat.app.AppCompatActivity
++import androidx.lifecycle.*
++import kotlinx.coroutines.launch
++import com.andrerinas.openheadunit.App
++import com.andrerinas.openheadunit.main.MainActivity
++
++/** Phone-independent dashboard entry, reusing the existing global bar and telemetry owner. */
++class SensorDashboardActivity : AppCompatActivity() {
++    override fun onCreate(state: Bundle?) {
++        super.onCreate(state)
++        requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
++        val bar=DriveHubBar(this,null)
++        root.addView(bar,LinearLayout.LayoutParams(-1,-2))
++        val frame=FrameLayout(this)
++        root.addView(frame,LinearLayout.LayoutParams(-1,0,1f))
++        val panel=TextView(this)
++        frame.addView(panel,FrameLayout.LayoutParams(-1,-1))
++        setContentView(root)
++        com.andrerinas.openheadunit.utils.SystemUI.apply(window,root,
++            com.andrerinas.openheadunit.utils.Settings.FullscreenMode.IMMERSIVE,notesCanvas=false)
++        bar.bind(panel)
++        bar.onProjectionRequested = {
++            startActivity(Intent(this,MainActivity::class.java))
++            finish()
++        }
++        bar.showSensors()
++        lifecycleScope.launch {
++            repeatOnLifecycle(Lifecycle.State.STARTED) {
++                App.provide(this@SensorDashboardActivity).nightOverlayState.content.collect(bar::updateContent)
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt
+index 25f9dfb..28f278e 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/TelemetryStore.kt
+@@ -56,17 +56,18 @@ internal class TelemetryStore private constructor(private val context: Context)
+         fix = next
+         val now = SystemClock.elapsedRealtime()
+         val speed = next.speedMps?.toDouble()
++        val sampleTime = next.sampleElapsedMs ?: now
+         history.addLast(now to speed?.let { (it * 3.6).toFloat() })
+         while (history.size > 310 || history.peekFirst()?.first?.let { now - it > 305000 } == true) history.removeFirst()
+         if (monitoring && automatic) {
+-            movingSince = if (speed != null && speed >= autoStartMps) movingSince ?: now else null
+-            stoppedSince = if (speed != null && speed < .5) stoppedSince ?: now else null
+-            if (!recording && movingSince?.let { now - it >= 10000 } == true) begin()
+-            if (recording && stoppedSince?.let { now - it >= autoStopSeconds * 1000L } == true) finish()
++            movingSince = if (speed != null && speed >= autoStartMps) movingSince ?: sampleTime else null
++            stoppedSince = if (speed != null && speed < .5) stoppedSince ?: sampleTime else null
++            if (!recording && movingSince?.let { sampleTime - it >= 10000 } == true) begin()
++            if (recording && stoppedSince?.let { sampleTime - it >= autoStopSeconds * 1000L } == true) finish()
+         }
+         if (recording) {
+             val before = trip.totals
+-            trip.update(now, speed)
++            trip.update(sampleTime, speed)
+             val delta = trip.totals.meters - before.meters
+             odometerMeters += delta
+             tripB = tripB.copy(
+@@ -82,10 +83,11 @@ internal class TelemetryStore private constructor(private val context: Context)
+         callbacks.toList().forEach { it() }
+     }
+     fun enableRecording(auto: Boolean) {
++        val resume = recovered
+         monitoring = true; automatic = auto; recovered = false
+         movingSince = null; stoppedSince = null
+         if (!auto) {
+-            if (trip.totals.started == 0L) trip.reset(System.currentTimeMillis())
++            if (!recording && !resume) trip.reset(System.currentTimeMillis())
+             recording = true
+             trip.breakContinuity()
+         }
+@@ -115,7 +117,7 @@ internal class TelemetryStore private constructor(private val context: Context)
+         j.optDouble("unknown",0.0),j.optDouble("max",0.0))
+     private fun load() {
+         try {
+-            if (!file.baseFile.exists()) return
++            if (!file.baseFile.exists() && !java.io.File(file.baseFile.path + ".bak").exists()) return
+             val j = JSONObject(file.openRead().bufferedReader().use { it.readText() })
+             val saved = totals(j.getJSONObject("a"))
+             // Resume requires explicit consent. Time during process death is not observed.
+@@ -123,6 +125,8 @@ internal class TelemetryStore private constructor(private val context: Context)
+             tripB = totals(j.getJSONObject("b"))
+             odometerMeters = j.optDouble("odometer",0.0)
+             recovered = j.optBoolean("recording")
++            autoStartMps = j.optDouble("autoStart",2.0).coerceIn(1.0,10.0)
++            autoStopSeconds = j.optInt("autoStop",120).coerceIn(30,600)
+             val list = j.optJSONArray("previous") ?: JSONArray()
+             for (i in 0 until minOf(list.length(),20)) previous.add(totals(list.getJSONObject(i)))
+         } catch (_: Exception) { persistenceError = "Stored trip could not be read" }
+@@ -131,6 +135,7 @@ internal class TelemetryStore private constructor(private val context: Context)
+         lastSave = SystemClock.elapsedRealtime()
+         val payload = JSONObject().put("a",json(trip.totals)).put("b",json(tripB))
+             .put("odometer",odometerMeters).put("recording",recording)
++            .put("autoStart",autoStartMps).put("autoStop",autoStopSeconds)
+             .put("previous",JSONArray(previous.map { json(it) })).toString()
+         writer.execute {
+             var stream: java.io.FileOutputStream? = null
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt
+index 08ca0be..6e04053 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/TripEngine.kt
+@@ -37,7 +37,7 @@ internal class TripEngine(initial: TripTotals = TripTotals()) {
+             moving = totals.moving + if (moving) dt else 0.0,
+             stationary = totals.stationary + if (stopped) dt else 0.0,
+             unknown = totals.unknown + if (!moving && !stopped) dt else 0.0,
+-            maxMps = maxOf(totals.maxMps, speed ?: 0.0)
++            maxMps = maxOf(totals.maxMps, if (before == null || continuous) speed ?: 0.0 else 0.0)
+         )
+         previousMs = nowMs
+         previousSpeed = speed

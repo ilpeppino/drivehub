@@ -1,4 +1,6 @@
-# DriveHub · 0.0.9 validation
+# DriveHub · 0.0.11G candidate
+
+[Sensor C–G candidate and evaluation guide](docs/telemetry/11CG-VALIDATION.md)
 
 [Validation report and decision](docs/VALIDATION_0.0.9.md) · [Guidance evidence](docs/LIVE_GUIDANCE.md)
 
@@ -10,7 +12,7 @@
 
 [Verified upstream build](docs/BUILD_BASELINE.md)
 
-Personal Android infotainment investigation, 29 December 2026. Documentation only. Start with [scope](docs/PROJECT_SCOPE.md), [feasibility](docs/FEASIBILITY_REPORT.md) and [decisions](docs/DECISIONS.md). See the [roadmap](docs/DEVELOPMENT_ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [test plan](docs/TEST_PLAN.md), [environment](docs/ENVIRONMENT_REPORT.md) and [source map](docs/UPSTREAM_CODE_MAP.md).
+Personal Android infotainment application derived from Open Headunit. Start with [scope](docs/PROJECT_SCOPE.md), [feasibility](docs/FEASIBILITY_REPORT.md) and [decisions](docs/DECISIONS.md). See the [roadmap](docs/DEVELOPMENT_ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [test plan](docs/TEST_PLAN.md), [environment](docs/ENVIRONMENT_REPORT.md) and [source map](docs/UPSTREAM_CODE_MAP.md).
 
 [0.0.2 tablet inventory and coexistence matrix](docs/COMPATIBILITY_INVENTORY.md)
 

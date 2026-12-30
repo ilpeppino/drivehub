@@ -5,3 +5,6 @@
 local.properties
 secrets.properties
 .env*
+
+# Local candidate captures can contain current navigation information.
+/graphics/review/0.0.11G/
