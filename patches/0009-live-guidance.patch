@@ -1,0 +1,382 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
+index 8e1dc30..2008db7 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
+@@ -91,6 +91,9 @@ class AapNavigationHelper(
+             val overlayNavigation = if (prepared.nextEventType != LegacyNextEvent.UNKNOWN.number) {
+                 NightOverlayState.Navigation(
+                     maneuver = maneuver,
++                    displayDistance = snapshot.currentPosition?.payload
++                        ?.takeIf { it.hasStepDistance() && it.stepDistance.hasDistance() }
++                        ?.stepDistance?.distance?.let(::phoneStepDistance),
+                     distanceMeters = prepared.distanceMeters?.takeIf { it >= 0 },
+                     timeToManeuverSeconds = prepared.timeSeconds?.takeIf { it >= 0 },
+                     road = prepared.road.takeIf { it.isNotBlank() },
+@@ -99,6 +102,10 @@ class AapNavigationHelper(
+                         turnAngle = prepared.turnAngle,
+                         isRoundaboutManeuver = isRoundaboutManeuver
+                     ),
++                    // Keep the following turn tied to this snapshot. Never skip over an unknown step.
++                    followingIcon = snapshot.navigationState?.payload?.stepsList?.getOrNull(1)
++                        ?.takeIf { it.hasManeuver() && it.maneuver.hasType() }
++                        ?.maneuver?.type?.let(::overlayIconForManeuverType),
+                     icon = toOverlayIcon(
+                         maneuverType = prepared.nextManeuver?.let {
+                             NavigationStatus.NavigationManeuver.NavigationType.forNumber(it)
+@@ -205,7 +212,7 @@ class AapNavigationHelper(
+             ?.side
+             ?.number
+             ?: maneuverType?.let { maneuverTypeToLegacyTurnSide(it) }
+-        val nextManeuver = state?.stepsList?.firstOrNull()?.maneuver?.type?.number
++        val nextManeuver = maneuverType?.number
+         val turnNumber = (
+             state?.stepsList?.firstOrNull()?.maneuver?.roundaboutExitNumber
+                 ?: detail?.takeIf { it.hasTurnNumber() }?.turnNumber
+@@ -414,6 +421,8 @@ class AapNavigationHelper(
+         nextEventType: Int,
+         turnSide: Int?
+     ): NightOverlayState.NavigationIcon? {
++        // Missing optional maneuver types decode as UNKNOWN. Preserve explicit legacy turns.
++        if (maneuverType == NavigationStatus.NavigationManeuver.NavigationType.NAME_CHANGE) return null
+         return maneuverType?.let(::overlayIconForManeuverType)
+             ?: LegacyNextEvent.forNumber(nextEventType)?.let { overlayIconForLegacyEvent(it, turnSide) }
+     }
+@@ -710,3 +719,21 @@ class AapNavigationHelper(
+ 
+     }
+ }
++
++// Only pass the current step here. Destination distance describes the whole remaining trip.
++internal fun phoneStepDistance(distance: NavigationStatus.NavigationDistance): String? {
++    if (distance.hasMeters() && distance.meters >= 0) return null
++    val value = distance.displayValue.trim()
++    if (!value.matches(Regex("[0-9]+([.,][0-9]+)?"))) return null
++    val unit = when (distance.displayUnits) {
++        NavigationStatus.NavigationDistance.DistanceUnits.METERS -> "m"
++        NavigationStatus.NavigationDistance.DistanceUnits.KILOMETERS,
++        NavigationStatus.NavigationDistance.DistanceUnits.KILOMETERS_P1 -> "km"
++        NavigationStatus.NavigationDistance.DistanceUnits.MILES,
++        NavigationStatus.NavigationDistance.DistanceUnits.MILES_P1 -> "mi"
++        NavigationStatus.NavigationDistance.DistanceUnits.FEET -> "ft"
++        NavigationStatus.NavigationDistance.DistanceUnits.YARDS -> "yd"
++        else -> return null
++    }
++    return "$value $unit"
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index c5704ed..6d7388b 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -1250,6 +1250,13 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+         driveHubBar = findViewById<DriveHubBar>(R.id.drivehub_bar).also {
+             it.bind(findViewById(R.id.drivehub_panel))
+         }
++        lifecycleScope.launch {
++            repeatOnLifecycle(Lifecycle.State.STARTED) {
++                App.provide(this@AapProjectionActivity).nightOverlayState.content.collect {
++                    driveHubBar.updateGuidance(it.navigation)
++                }
++            }
++        }
+ 
+         // This screen is not a BaseActivity, so a change of the app theme does not reach it as a
+         // recreate. The own bar color of the theme is applied again right away instead.
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 2697292..4f2569c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -11,6 +11,8 @@ import android.widget.ImageButton
+ import android.widget.LinearLayout
+ import android.widget.TextView
+ import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.view.maneuverDrawable
++import androidx.appcompat.widget.AppCompatImageView
+ import kotlin.math.roundToInt
+ 
+ /** Local prototype. The receiver surface stays mounted underneath the mock panel. */
+@@ -23,6 +25,11 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+         SENSORS(R.drawable.ic_graphic_eq, "Tablet sensors", "72 km/h    ·    18.4 km    ·    42 m")
+     }
+ 
++    private val turn = AppCompatImageView(context)
++    private var guidance: NightOverlayState.Navigation? = null
++    private val following = AppCompatImageView(context)
++    private val thenLabel = TextView(context)
++    private val stepDistance = TextView(context)
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
+     private var current = Tab.AUTO
+@@ -55,7 +62,29 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+             isSingleLine = true
+             ellipsize = TextUtils.TruncateAt.END
+         }
+-        addView(contextLine, LayoutParams(0, dp(48), 1f))
++        val guidanceRow = LinearLayout(context).apply {
++            orientation = HORIZONTAL
++            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
++            // Measure the road last so only it shrinks when the guidance row fills up.
++            addView(turn, LayoutParams(dp(40), dp(40)))
++            stepDistance.apply {
++                setTextColor(Color.WHITE)
++                textSize = 20f
++                isSingleLine = true
++                setPadding(dp(6), 0, dp(8), 0)
++            }
++            addView(stepDistance, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
++            thenLabel.apply {
++                setText(R.string.drivehub_then)
++                setTextColor(0xffafbfcc.toInt())
++                textSize = 14f
++                setPadding(dp(6), 0, dp(6), 0)
++            }
++            addView(thenLabel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
++            addView(following, LayoutParams(dp(30), dp(30)))
++            addView(contextLine, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
++        }
++        addView(guidanceRow, LayoutParams(0, dp(48), 1f))
+         select(Tab.AUTO)
+     }
+ 
+@@ -77,9 +106,52 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+                 }
+             }
+         }
+-        contextLine.text = if (showingPanel) "Demo   ↱  350 m   ·   Rivierstraat"
+-            else "Demo   Midnight Drive   ·   ◀   Ⅱ   ▶"
++        renderContext()
+         panel.text = "Demo\n" + tab.sample
+         panel.visibility = if (showingPanel) View.VISIBLE else View.GONE
+     }
++
++    fun updateGuidance(next: NightOverlayState.Navigation?) {
++        if (guidance == next) return
++        // Field availability only. Keep route names and coordinates out of diagnostics.
++        android.util.Log.i("DriveHubNav", "active=${next != null} icon=${next?.icon} following=${next?.followingIcon} " +
++            "meters=${next?.distanceMeters != null} formatted=${next?.displayDistance != null}")
++        guidance = next
++        renderContext()
++    }
++
++    private fun renderContext() {
++        val line = guidanceLine(guidance) {
++            NightOverlayDistance.format(context, it)
++        }
++        val second = guidance?.followingIcon?.takeIf { line.icon != null }
++        turn.visibility = if (line.icon == null) View.GONE else View.VISIBLE
++        turn.contentDescription = line.description
++        if (line.icon != null) turn.setImageResource(line.icon) else turn.setImageDrawable(null)
++        stepDistance.text = line.distance
++        stepDistance.visibility = if (stepDistance.text.isBlank()) View.GONE else View.VISIBLE
++        following.visibility = if (second == null) View.GONE else View.VISIBLE
++        thenLabel.visibility = following.visibility
++        if (second == null) following.setImageDrawable(null)
++        else following.setImageResource(maneuverDrawable(second))
++        contextLine.text = when {
++            !showingPanel && guidance == null -> "Demo   Midnight Drive   ·   ◀   Ⅱ   ▶"
++            line.icon == null && line.distance == null && line.text.isBlank() -> context.getString(R.string.drivehub_no_guidance)
++            else -> line.text
++        }
++    }
++}
++
++internal data class GuidanceLine(val icon: Int?, val description: String?, val text: String, val distance: String? = null)
++
++internal fun guidanceLine(next: NightOverlayState.Navigation?, format: (Int) -> String): GuidanceLine {
++    if (next == null) return GuidanceLine(null, null, "")
++    val icon = next.icon?.let(::maneuverDrawable)
++    val distance = next.displayDistance ?: next.distanceMeters?.takeIf { it >= 0 }?.let(format)
++    val fields = listOfNotNull(
++        next.maneuver.takeIf { icon == null && it.isNotBlank() },
++        next.details?.takeIf { it.isNotBlank() },
++        next.road?.takeIf { it.isNotBlank() }
++    )
++    return GuidanceLine(icon, next.maneuver, fields.joinToString("   ·   "), distance)
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/NightOverlayState.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/NightOverlayState.kt
+index 9b0bb37..4fda473 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/NightOverlayState.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/NightOverlayState.kt
+@@ -35,6 +35,8 @@ class NightOverlayState {
+         val road: String? = null,
+         val details: String? = null,
+         val icon: NavigationIcon? = null,
++        val displayDistance: String? = null,
++        val followingIcon: NavigationIcon? = null,
+     )
+     data class Content(
+         val navigation: Navigation? = null,
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/view/NightProjectionOverlay.kt b/app/src/main/java/com/andrerinas/openheadunit/view/NightProjectionOverlay.kt
+index 47fc52e..1f50631 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/view/NightProjectionOverlay.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/view/NightProjectionOverlay.kt
+@@ -178,7 +178,7 @@ class NightProjectionOverlay(context: Context) : FrameLayout(context) {
+         val rows = NightOverlayRows.select(content, options)
+         clock.isVisible = NightOverlayRows.Row.CLOCK in rows
+         val navigation = content.navigation
+-        val iconRes = navigation?.icon?.let(::iconFor)
++        val iconRes = navigation?.icon?.let(::maneuverDrawable)
+         maneuverIcon.isVisible = iconRes != null
+         if (iconRes != null) {
+             maneuverIcon.setImageResource(iconRes)
+@@ -366,30 +366,6 @@ class NightProjectionOverlay(context: Context) : FrameLayout(context) {
+         return byTime || byDistance
+     }
+ 
+-    private fun iconFor(icon: NightOverlayState.NavigationIcon): Int {
+-        return when (icon) {
+-            NightOverlayState.NavigationIcon.DEPART -> R.drawable.ic_nav_depart
+-            NightOverlayState.NavigationIcon.STRAIGHT -> R.drawable.ic_nav_straight
+-            NightOverlayState.NavigationIcon.TURN_SLIGHT_LEFT -> R.drawable.ic_nav_turn_slight_left
+-            NightOverlayState.NavigationIcon.TURN_LEFT -> R.drawable.ic_nav_turn_left
+-            NightOverlayState.NavigationIcon.TURN_SHARP_LEFT -> R.drawable.ic_nav_turn_sharp_left
+-            NightOverlayState.NavigationIcon.U_TURN_LEFT -> R.drawable.ic_nav_u_turn_left
+-            NightOverlayState.NavigationIcon.RAMP_LEFT -> R.drawable.ic_nav_ramp_left
+-            NightOverlayState.NavigationIcon.FORK_LEFT -> R.drawable.ic_nav_fork_left
+-            NightOverlayState.NavigationIcon.MERGE -> R.drawable.ic_nav_merge
+-            NightOverlayState.NavigationIcon.ROUNDABOUT -> R.drawable.ic_nav_roundabout
+-            NightOverlayState.NavigationIcon.TURN_SLIGHT_RIGHT -> R.drawable.ic_nav_turn_slight_right
+-            NightOverlayState.NavigationIcon.TURN_RIGHT -> R.drawable.ic_nav_turn_right
+-            NightOverlayState.NavigationIcon.TURN_SHARP_RIGHT -> R.drawable.ic_nav_turn_sharp_right
+-            NightOverlayState.NavigationIcon.U_TURN_RIGHT -> R.drawable.ic_nav_u_turn_right
+-            NightOverlayState.NavigationIcon.RAMP_RIGHT -> R.drawable.ic_nav_ramp_right
+-            NightOverlayState.NavigationIcon.FORK_RIGHT -> R.drawable.ic_nav_fork_right
+-            NightOverlayState.NavigationIcon.FERRY_BOAT -> R.drawable.ic_nav_ferry_boat
+-            NightOverlayState.NavigationIcon.FERRY_TRAIN -> R.drawable.ic_nav_ferry_train
+-            NightOverlayState.NavigationIcon.DESTINATION -> R.drawable.ic_nav_destination
+-        }
+-    }
+-
+     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+         val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
+         val availableHeight = MeasureSpec.getSize(heightMeasureSpec)
+@@ -428,3 +404,27 @@ class NightProjectionOverlay(context: Context) : FrameLayout(context) {
+         super.onDetachedFromWindow()
+     }
+ }
++
++internal fun maneuverDrawable(icon: NightOverlayState.NavigationIcon): Int {
++    return when (icon) {
++        NightOverlayState.NavigationIcon.DEPART -> R.drawable.ic_nav_depart
++        NightOverlayState.NavigationIcon.STRAIGHT -> R.drawable.ic_nav_straight
++        NightOverlayState.NavigationIcon.TURN_SLIGHT_LEFT -> R.drawable.ic_nav_turn_slight_left
++        NightOverlayState.NavigationIcon.TURN_LEFT -> R.drawable.ic_nav_turn_left
++        NightOverlayState.NavigationIcon.TURN_SHARP_LEFT -> R.drawable.ic_nav_turn_sharp_left
++        NightOverlayState.NavigationIcon.U_TURN_LEFT -> R.drawable.ic_nav_u_turn_left
++        NightOverlayState.NavigationIcon.RAMP_LEFT -> R.drawable.ic_nav_ramp_left
++        NightOverlayState.NavigationIcon.FORK_LEFT -> R.drawable.ic_nav_fork_left
++        NightOverlayState.NavigationIcon.MERGE -> R.drawable.ic_nav_merge
++        NightOverlayState.NavigationIcon.ROUNDABOUT -> R.drawable.ic_nav_roundabout
++        NightOverlayState.NavigationIcon.TURN_SLIGHT_RIGHT -> R.drawable.ic_nav_turn_slight_right
++        NightOverlayState.NavigationIcon.TURN_RIGHT -> R.drawable.ic_nav_turn_right
++        NightOverlayState.NavigationIcon.TURN_SHARP_RIGHT -> R.drawable.ic_nav_turn_sharp_right
++        NightOverlayState.NavigationIcon.U_TURN_RIGHT -> R.drawable.ic_nav_u_turn_right
++        NightOverlayState.NavigationIcon.RAMP_RIGHT -> R.drawable.ic_nav_ramp_right
++        NightOverlayState.NavigationIcon.FORK_RIGHT -> R.drawable.ic_nav_fork_right
++        NightOverlayState.NavigationIcon.FERRY_BOAT -> R.drawable.ic_nav_ferry_boat
++        NightOverlayState.NavigationIcon.FERRY_TRAIN -> R.drawable.ic_nav_ferry_train
++        NightOverlayState.NavigationIcon.DESTINATION -> R.drawable.ic_nav_destination
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1e18e42..05ba3fe 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2249,4 +2249,6 @@
+     <string name="mic_device_type_usb">USB</string>
+     <string name="mic_device_type_wired">Wired Headset</string>
+     <string name="mic_device_type_builtin">Built-in</string>
++    <string name="drivehub_no_guidance">No turn guidance</string>
++    <string name="drivehub_then">then</string>
+ </resources>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt
+new file mode 100644
+index 0000000..8144864
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt
+@@ -0,0 +1,49 @@
++package com.andrerinas.openheadunit.aap
++
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.aap.protocol.proto.NavigationStatus.NavigationDistance
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class DriveHubGuidanceTest {
++    private val left = NightOverlayState.Navigation(
++        maneuver = "Turn left", distanceMeters = 350, timeToManeuverSeconds = null,
++        road = "Main Street", icon = NightOverlayState.NavigationIcon.TURN_LEFT
++    )
++
++    @Test fun distancePrecedesRoadAndChangesWithTheTurn() {
++        val line = guidanceLine(left) { "$it m" }
++        assertEquals(R.drawable.ic_nav_turn_left, line.icon)
++        assertEquals("Turn left", line.description)
++        assertEquals("350 m", line.distance)
++        assertEquals("Main Street", line.text)
++        val right = left.copy(icon = NightOverlayState.NavigationIcon.TURN_RIGHT,
++            maneuver = "Turn right", distanceMeters = 0, road = null)
++        assertEquals(GuidanceLine(R.drawable.ic_nav_turn_right, "Turn right", "", "0 m"),
++            guidanceLine(right) { "$it m" })
++    }
++
++    @Test fun textSurvivesMissingIconAndUnavailableDistance() {
++        for (meters in listOf(null, -1)) {
++            val next = left.copy(distanceMeters = meters, icon = null, road = " ")
++            assertEquals("Turn left", guidanceLine(next) { error("Missing distance") }.text)
++        }
++    }
++
++    @Test fun clearedRouteDropsAllFields() {
++        assertEquals(GuidanceLine(null, null, ""), guidanceLine(null) { error("Route cleared") })
++    }
++
++    @Test fun displayOnlyStepUsesPhoneUnitsAheadOfOlderLegacyMeters() {
++        val step = NavigationDistance.newBuilder().setDisplayValue("1,2")
++            .setDisplayUnits(NavigationDistance.DistanceUnits.KILOMETERS_P1)
++        val line = guidanceLine(left.copy(displayDistance = phoneStepDistance(step.build()))) {
++            error("Legacy distance should not override the step")
++        }
++        assertEquals("1,2 km", line.distance)
++        assertEquals(null, phoneStepDistance(step.setMeters(0).build()))
++        assertEquals(null, phoneStepDistance(step.clearMeters().clearDisplayUnits().build()))
++        assertEquals(null, phoneStepDistance(step.setDisplayValue("-1")
++            .setDisplayUnits(NavigationDistance.DistanceUnits.METERS).build()))
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/NightOverlayNavigationTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/NightOverlayNavigationTest.kt
+index 6c5a00a..bdc06aa 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/NightOverlayNavigationTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/NightOverlayNavigationTest.kt
+@@ -137,4 +137,32 @@ class NightOverlayNavigationTest {
+             assertEquals("Exit 3 · 120 deg", received.last()?.details)
+         }
+     }
++
++    @Test fun followingTurnClearsWhenRouteShrinksAndNeverReplacesFirstTurn() {
++        val received = mutableListOf<NightOverlayState.Navigation?>()
++        val helper = AapNavigationHelper(context()) { received.add(it) }
++        fun step(type: NavigationStatus.NavigationManeuver.NavigationType) =
++            NavigationStatus.NavigationStep.newBuilder().setManeuver(
++                NavigationStatus.NavigationManeuver.newBuilder().setType(type)
++            ).build()
++        val first = step(NavigationStatus.NavigationManeuver.NavigationType.TURN_NORMAL_LEFT)
++        val second = step(NavigationStatus.NavigationManeuver.NavigationType.TURN_NORMAL_RIGHT)
++        fun publish(vararg steps: NavigationStatus.NavigationStep) {
++            val state = NavigationStatus.NavigationState.newBuilder().addAllSteps(steps.toList()).build()
++            helper.sendFullNavigationBroadcast(AapNavigationHelper.NavigationSnapshot(
++                navigationState = AapNavigationHelper.TimedMessage(state, 0L)
++            ), 4)
++        }
++        mockConstruction(NavigationUpdateIntent::class.java).use {
++            publish(first, second)
++            assertEquals(NightOverlayState.NavigationIcon.TURN_LEFT, received.last()?.icon)
++            assertEquals(NightOverlayState.NavigationIcon.TURN_RIGHT, received.last()?.followingIcon)
++            publish(first, NavigationStatus.NavigationStep.getDefaultInstance(), second)
++            assertNull(received.last()?.followingIcon)
++            publish(first)
++            assertNull(received.last()?.followingIcon)
++            publish()
++            assertNull(received.last())
++        }
++    }
+ }
