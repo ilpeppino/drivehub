@@ -1,0 +1,196 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+new file mode 100644
+index 0000000..02d4510
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardMotion.kt
+@@ -0,0 +1,132 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.hardware.*
++import android.os.SystemClock
++import kotlin.math.*
++
++internal data class MotionReading(
++    val state: String = "Calibration required", val lateral: Float? = null,
++    val longitudinal: Float? = null, val lux: Float? = null
++)
++
++/** One visible-screen listener. Samples at 25 Hz; consumers publish at most five times/second. */
++internal class DashboardMotion(context: Context, private val changed: (MotionReading) -> Unit) : SensorEventListener {
++    private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
++    private val prefs = context.getSharedPreferences("drivehub-motion",Context.MODE_PRIVATE)
++    private var running = false
++    private var gravity: Vector3? = null
++    private var gravityAt = 0L
++    private var gyro = Double.POSITIVE_INFINITY
++    private var gyroAt = 0L
++    private var linear = Vector3(0.0,0.0,0.0)
++    private var linearAt = 0L
++    private var axes: VehicleAxes? = null
++    private var lux: Float? = null
++    private var luxAt = 0L
++    private var calibratedAt = 0L
++    private var lastPublish = 0L
++    private var forwardHint: Vector3? = null
++    private val calibration = mutableListOf<Pair<Vector3,Vector3>>()
++    private var tiltSince: Long? = null
++    private val linearSensor = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
++    private val gravitySensor = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
++    private val accelSensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
++    private val gyroSensor = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
++    private var status = "Calibration required"
++    init { load() }
++    fun start() {
++        if(running) return
++        running=true
++        listOfNotNull(linearSensor,gravitySensor,gyroSensor,
++            if(linearSensor==null || gravitySensor==null) accelSensor else null,
++            manager.getDefaultSensor(Sensor.TYPE_LIGHT)).distinctBy { it.type }.forEach {
++            manager.registerListener(this,it,40000)
++        }
++        status=if(accelSensor==null || gyroSensor==null) "Motion sensor unavailable" else if(axes==null) "Calibration required" else "Checking calibration"
++    }
++    fun stop() {
++        if(!running) return
++        running=false; manager.unregisterListener(this)
++        calibration.clear(); forwardHint=null
++        gravityAt=0; linearAt=0; gyroAt=0; luxAt=0; lux=null
++        changed(MotionReading("Motion inactive"))
++    }
++    fun calibrate(hint: Vector3) {
++        axes=null; prefs.edit().remove("axes").apply()
++        calibration.clear(); forwardHint=hint; calibratedAt=SystemClock.elapsedRealtime()
++        status="Hold still for 3 seconds"
++    }
++    fun invalidate() {
++        axes=null; forwardHint=null; calibration.clear()
++        prefs.edit().remove("axes").apply(); status="Calibration required"
++        changed(MotionReading(status,lux=lux))
++    }
++    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
++        if(accuracy==SensorManager.SENSOR_STATUS_UNRELIABLE && sensor?.type != Sensor.TYPE_LIGHT) {
++            axes=null; status="Motion accuracy unreliable"
++        }
++    }
++    override fun onSensorChanged(event: SensorEvent) {
++        if(!running) return
++        val now=SystemClock.elapsedRealtime()
++        val timestamp=event.timestamp/1_000_000
++        if(now-timestamp !in 0..500) return
++        val v=if(event.values.size>=3) Vector3(event.values[0].toDouble(),event.values[1].toDouble(),event.values[2].toDouble()) else null
++        if(v!=null && !v.finite()) return
++        when(event.sensor.type) {
++            Sensor.TYPE_LIGHT -> { lux=event.values[0].takeIf { it.isFinite() && it>=0 }; luxAt=timestamp }
++            Sensor.TYPE_GRAVITY -> { gravity=v; gravityAt=timestamp }
++            Sensor.TYPE_GYROSCOPE -> { gyro=v!!.length(); gyroAt=timestamp }
++            Sensor.TYPE_LINEAR_ACCELERATION -> { linear=linear*.7+v!!*.3; linearAt=timestamp }
++            Sensor.TYPE_ACCELEROMETER -> {
++                if(gravitySensor==null) { gravity=gravity?.let { it*.95+v!!*.05 } ?: v; gravityAt=timestamp }
++                if(linearSensor==null && gravity!=null) { linear=linear*.7+(v!!-gravity!!)*.3; linearAt=timestamp }
++            }
++        }
++        val g=gravity
++        val fresh=g!=null && now-gravityAt in 0..500 && now-linearAt in 0..500 && now-gyroAt in 0..500
++        if(forwardHint!=null && fresh) {
++            if(gyro < .06 && linear.length()<.25 && g!!.length() in 9.0..10.6) {
++                if(calibration.size<100) calibration.add(g to linear)
++                if(now-calibratedAt>=3000 && calibration.size>=40) {
++                    val avgG=calibration.map{it.first}.reduce{a,b->a+b}*(1.0/calibration.size)
++                    val avgL=calibration.map{it.second}.reduce{a,b->a+b}*(1.0/calibration.size)
++                    axes=VehicleAxes.from(avgG,forwardHint!!,avgL)
++                    status=if(axes==null) "Forward axis too vertical; choose another direction" else "Calibrated · verify signs"
++                    if(axes!=null) save()
++                    forwardHint=null; calibration.clear()
++                }
++            } else { calibration.clear(); calibratedAt=now; status="Movement detected · hold still" }
++        }
++        val a=axes
++        if(fresh && a!=null) {
++            val cosine=g!!.unit()!!.dot(a.gravity.unit()!!).coerceIn(-1.0,1.0)
++            if(acos(cosine)>Math.toRadians(15.0)) {
++                tiltSince=tiltSince ?: now
++                if(now-tiltSince!!>2000) { invalidate(); status="Mount changed · recalibrate" }
++            } else tiltSince=null
++        }
++        if(now-lastPublish<200) return
++        lastPublish=now
++        val current=axes
++        val result=if(fresh && current!=null && tiltSince==null) current.project(linear) else null
++        if(result!=null) status="Calibrated · tablet estimate"
++        val valid=result?.takeIf { it.first.isFinite() && it.second.isFinite() && abs(it.first)<2 && abs(it.second)<2 }
++        changed(MotionReading(
++            if(!fresh && forwardHint==null) "Motion data unavailable" else status,
++            valid?.first,valid?.second, lux.takeIf { now-luxAt<30000 }
++        ))
++    }
++    private fun save() {
++        val a=axes ?: return
++        val values=listOf(a.gravity,a.forward,a.right,a.bias).flatMap { listOf(it.x,it.y,it.z) }
++        prefs.edit().putString("axes", values.joinToString(",")).apply()
++    }
++    private fun load() {
++        val values=prefs.getString("axes",null)?.split(",")?.mapNotNull{it.toDoubleOrNull()} ?: return
++        if(values.size!=12 || values.any{!it.isFinite()}) return
++        fun v(i:Int)=Vector3(values[i],values[i+1],values[i+2])
++        axes=VehicleAxes(v(0),v(3),v(6),v(9))
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/MotionMath.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/MotionMath.kt
+new file mode 100644
+index 0000000..12e7c31
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/MotionMath.kt
+@@ -0,0 +1,28 @@
++package com.andrerinas.openheadunit.aap
++
++import kotlin.math.*
++
++internal data class Vector3(val x: Double, val y: Double, val z: Double) {
++    operator fun plus(v: Vector3) = Vector3(x+v.x,y+v.y,z+v.z)
++    operator fun minus(v: Vector3) = Vector3(x-v.x,y-v.y,z-v.z)
++    operator fun times(k: Double) = Vector3(x*k,y*k,z*k)
++    fun dot(v: Vector3) = x*v.x+y*v.y+z*v.z
++    fun cross(v: Vector3) = Vector3(y*v.z-z*v.y,z*v.x-x*v.z,x*v.y-y*v.x)
++    fun length() = sqrt(dot(this))
++    fun unit(): Vector3? = length().takeIf { it.isFinite() && it > .01 }?.let { this*(1/it) }
++    fun finite() = x.isFinite() && y.isFinite() && z.isFinite()
++}
++internal data class VehicleAxes(val gravity: Vector3, val forward: Vector3, val right: Vector3, val bias: Vector3) {
++    fun project(linear: Vector3): Pair<Float,Float> {
++        val a = linear - bias
++        return (a.dot(right)/9.80665).toFloat() to (a.dot(forward)/9.80665).toFloat()
++    }
++    companion object {
++        fun from(gravity: Vector3, forwardHint: Vector3, bias: Vector3): VehicleAxes? {
++            val up = gravity.unit() ?: return null
++            val forward = (forwardHint-up*forwardHint.dot(up)).unit() ?: return null
++            val right = forward.cross(up).unit() ?: return null
++            return VehicleAxes(gravity,forward,right,bias)
++        }
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/MotionMathTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/MotionMathTest.kt
+new file mode 100644
+index 0000000..113705a
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/MotionMathTest.kt
+@@ -0,0 +1,18 @@
++package com.andrerinas.openheadunit.aap
++import org.junit.Assert.*
++import org.junit.Test
++class MotionMathTest {
++    @Test fun gravityAndManualAxisDefineSignsWithoutGuessingForward() {
++        val axes=VehicleAxes.from(Vector3(0.0,0.0,9.80665),Vector3(0.0,1.0,0.0),Vector3(0.0,0.0,0.0))!!
++        assertEquals(1f,axes.project(Vector3(9.80665,0.0,0.0)).first,0.001f)
++        assertEquals(1f,axes.project(Vector3(0.0,9.80665,0.0)).second,0.001f)
++        assertEquals(-1f,axes.project(Vector3(0.0,-9.80665,0.0)).second,0.001f)
++        assertNull(VehicleAxes.from(Vector3(0.0,0.0,9.80665),Vector3(0.0,0.0,1.0),Vector3(0.0,0.0,0.0)))
++    }
++    @Test fun biasIsRemovedBeforeProjection() {
++        val bias=Vector3(.1,.2,0.0)
++        val axes=VehicleAxes.from(Vector3(0.0,0.0,9.80665),Vector3(0.0,1.0,0.0),bias)!!
++        assertEquals(0f,axes.project(bias).first,0.0001f)
++        assertEquals(0f,axes.project(bias).second,0.0001f)
++    }
++}
