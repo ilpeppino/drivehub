@@ -1,0 +1,151 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt
+new file mode 100644
+index 0000000..808ad21
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardDiagnostics.kt
+@@ -0,0 +1,111 @@
++package com.andrerinas.openheadunit.aap
++
++import android.Manifest
++import android.app.ActivityManager
++import android.bluetooth.*
++import android.content.*
++import android.content.pm.PackageManager
++import android.hardware.*
++import android.net.*
++import android.net.wifi.WifiManager
++import android.os.*
++import androidx.core.content.ContextCompat
++import com.andrerinas.openheadunit.App
++import com.andrerinas.openheadunit.BuildConfig
++import com.andrerinas.openheadunit.connection.CommManager
++import com.andrerinas.openheadunit.utils.Settings
++import java.util.Locale
++
++/** Read public APIs at most once per five seconds while the dashboard is visible. */
++internal class DashboardDiagnostics(private val context: Context) {
++    private var last = 0L
++    private var lastFrames = 0L
++    private var connected = false
++    private var sessionSince: Long? = null
++    private var reconnects = 0
++    private var everConnected = false
++    var rows: List<Pair<String,List<Pair<String,String>>>> = emptyList()
++        private set
++    fun sample() {
++        val now=SystemClock.elapsedRealtime()
++        if(now-last<5000 && rows.isNotEmpty()) return
++        val app=App.provide(context)
++        val active=app.commManager.connectionState.value == CommManager.ConnectionState.Connected
++        val health=app.videoDecoder.sessionHealth()
++        val fps=if(active && connected && now>last && health.framesRendered>=lastFrames)
++            "%.1f FPS".format(Locale.US,(health.framesRendered-lastFrames)*1000.0/(now-last)) else "Unavailable"
++        if(active && !connected) {
++            sessionSince=now
++            if(everConnected) reconnects++
++            everConnected=true
++        }
++        if(!active) sessionSince=null
++        connected=active; lastFrames=health.framesRendered; last=now
++        val settings=app.settings
++        val config=Settings.Resolution.fromId(settings.resolutionId)?.resName ?: "Unavailable"
++        val size=app.videoDecoder.videoSize
++        val wifi=context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
++        val cm=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
++        val network=if(Build.VERSION.SDK_INT>=23) cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } else null
++        val wifiInfo=try { @Suppress("DEPRECATION") wifi.connectionInfo } catch(_:SecurityException) { null }
++        val bluetooth=try {
++            val adapter=(context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
++            if(Build.VERSION.SDK_INT>=31 && ContextCompat.checkSelfPermission(context,Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)
++                "Permission unavailable"
++            else if(adapter?.isEnabled==true) "Adapter on · phone audio route unverified" else "Adapter off"
++        } catch(_:SecurityException) { "Unavailable" }
++        val battery=context.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
++        val level=battery?.getIntExtra(BatteryManager.EXTRA_LEVEL,-1) ?: -1
++        val scale=battery?.getIntExtra(BatteryManager.EXTRA_SCALE,-1) ?: -1
++        val charging=battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)?.let { it!=0 } ?: false
++        val temperature=battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)
++        val memory=ActivityManager.MemoryInfo()
++        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
++        val thermal=if(Build.VERSION.SDK_INT>=29)
++            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus.toString() else "Unavailable"
++        rows=listOf(
++            "Connection · Public APIs" to listOf(
++                "Projected phone" to if(active) "Projection connected" else "Projection disconnected",
++                "Bluetooth" to bluetooth,
++                "Default network" to if(network?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true) "Wi-Fi" else "Other / unavailable",
++                "Wi-Fi frequency / RSSI" to if(wifiInfo!=null && wifiInfo.frequency>0) "${wifiInfo.frequency} MHz / ${wifiInfo.rssi} dBm" else "Unavailable (P2P may be separate)",
++                "Configured mode / transport" to "${settings.wifiConnectionMode} / ${settings.nativeApStrategy}",
++                "Observed session / reconnects" to "${sessionSince?.let { (now-it)/1000 } ?: 0} s / $reconnects"),
++            "Projection · Configured and observed" to listOf(
++                "Configured resolution / limit" to "$config / ${settings.fpsLimit} FPS",
++                "Decoder output dimensions" to if(active && size.width>0) "${size.width} × ${size.height}" else "Unavailable",
++                "Rendered counter rate (5 s sample)" to fps,
++                "Codec (session health)" to if(active) health.finalCodec.toString() else "Unavailable",
++                "Decoder backend" to if(!active) "Unavailable" else if(app.videoDecoder.usingBundledSoftwareVideo) "Bundled FFmpeg · software" else "MediaCodec · hardware classification unavailable",
++                "Dropped / render-skipped" to if(active) "${health.framesDropped} / ${health.framesSkipped}" else "Unavailable",
++                "Audio Sink" to if(settings.enableAudioSink) "Enabled" else "Disabled"),
++            "Tablet · Public APIs" to listOf(
++                "Battery / charging" to "${if(level>=0 && scale>0) "${level*100/scale}%" else "Unavailable"} / ${if(charging) "Charging" else "Not charging"}",
++                "Battery temperature" to if(temperature!=null && temperature!=Int.MIN_VALUE) "${temperature/10.0} °C" else "Unavailable",
++                "Thermal status (Android code)" to thermal,
++                "Available memory / process PSS" to "${memory.availMem/1048576} MB / ${Debug.getPss()/1024} MB",
++                "Application" to "DriveHub ${BuildConfig.VERSION_NAME} · 0.0.11G candidate")
++        )
++    }
++    fun inventory(): List<Pair<String,String>> {
++        val manager=context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
++        return listOf(Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE,Sensor.TYPE_MAGNETIC_FIELD,
++            Sensor.TYPE_LIGHT,Sensor.TYPE_LINEAR_ACCELERATION,Sensor.TYPE_GRAVITY,
++            Sensor.TYPE_ROTATION_VECTOR,Sensor.TYPE_GAME_ROTATION_VECTOR,Sensor.TYPE_PRESSURE).map { type ->
++            val sensor=manager.getDefaultSensor(type)
++            "Type $type" to if(sensor==null) "Unavailable" else "${sensor.name} · ${sensor.vendor}"
++        }
++    }
++    fun detailedInventory(): String {
++        val manager=context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
++        return manager.getSensorList(Sensor.TYPE_ALL).joinToString("
++
++") {
++            val mode=if(Build.VERSION.SDK_INT>=21) it.reportingMode.toString() else "Unavailable"
++            val maxDelay=if(Build.VERSION.SDK_INT>=21) it.maxDelay.toString() else "Unavailable"
++            "${it.name} · ${it.vendor}
++Type ${it.type}, mode $mode, resolution ${it.resolution}, range ${it.maximumRange}
++minDelay ${it.minDelay} μs, maxDelay $maxDelay μs, power ${it.power} mA"
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index 94bb6ad..075190c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -12,6 +12,7 @@ import kotlin.math.*
+ 
+ /** Visual-only dashboard. No permissions, listeners, timers, storage or receiver ownership. */
+ class SensorDashboard(context: Context) : LinearLayout(context) {
++    private val diagnostics = DashboardDiagnostics(context)
+     private var motion: DashboardMotion? = null
+     private var motionReading = MotionReading()
+     private val movementTrail = java.util.ArrayDeque<Pair<Float,Float>>()
+@@ -336,7 +337,20 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+                 "Satellites visible / used" to "${fix.visible ?: "—"} / ${fix.used ?: "—"}",
+                 "Altitude" to "${fix.altitude?.let { "$it m · WGS84" } ?: "Unavailable"}"
+             ))
+-            section(rows, "Other diagnostics", listOf("Connectivity / battery / motion" to "Not integrated"))
++            diagnostics.sample()
++            diagnostics.rows.forEach { (title, values) -> section(rows,title,values) }
++            section(rows,"Motion and light", listOf("Calibration" to motionReading.state,
++                "Lateral / longitudinal" to "${motionReading.lateral ?: "—"} / ${motionReading.longitudinal ?: "—"} g",
++                "Ambient illuminance" to "${motionReading.lux?.let { "$it lx" } ?: "Unavailable"}"))
++            section(rows,"Sensor availability · Runtime",diagnostics.inventory())
++            rows.addView(Button(context).apply {
++                text = "Sensor capabilities / Calibration"
++                setOnClickListener {
++                    AlertDialog.Builder(context).setTitle("Sensor capabilities")
++                        .setMessage(diagnostics.detailedInventory())
++                        .setPositiveButton("Close",null).setNeutralButton("Calibrate") { _, _ -> calibrationDialog() }.show()
++                }
++            })
+             return
+         }
+         section(rows, "GNSS · Simulated", listOf(
