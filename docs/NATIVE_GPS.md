@@ -17,3 +17,5 @@ Install the candidate, select Sensors then GPS / simulated scenarios → Live ta
 Build PASS in 19 s. Eight existing simulation/session tests passed. GPS-specific validation NOT TESTED. Candidate 4.2.3 code 134, upstream/drivehub-011b-debug.apk SHA256 819c3310bac257f34f81a0775f474718deb060aa5d9a4a7050cc2549738acd17. Installation BLOCKED because ADB listed no devices.
 
 Installed in place on the authorized Tab A8. Installed checksum matches 819c3310bac257f34f81a0775f474718deb060aa5d9a4a7050cc2549738acd17. Projection activity returned to foreground. Native mode 3, resolutionId 3, FPS 30 and Audio Sink false preserved. Existing precise/coarse permissions were already granted. No permission grants performed. GPS reception and listener lifecycle validation remain pending.
+
+Owner confirmed stationary outdoor checks passed: System showed a GPS fix, horizontal accuracy and satellite counts; Drive showed speed and altitude, with course unavailable while stationary. These are owner observations, not an independent accuracy measurement. Stale/disabled recovery, permission denial, subscription teardown, moving course and speed accuracy remain pending.
