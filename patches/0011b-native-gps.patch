@@ -1,0 +1,311 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+new file mode 100644
+index 0000000..640e586
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DashboardGps.kt
+@@ -0,0 +1,109 @@
++package com.andrerinas.openheadunit.aap
++
++import android.Manifest
++import android.content.Context
++import android.content.pm.PackageManager
++import android.location.*
++import android.os.*
++import androidx.core.content.ContextCompat
++
++internal data class DashboardFix(
++    val state: String = "Waiting for GPS",
++    val speed: Int? = null, val course: Int? = null, val altitude: Int? = null,
++    val accuracy: String = "Unavailable", val vertical: String = "Unavailable",
++    val speedAccuracy: String = "Unavailable", val bearingAccuracy: String = "Unavailable",
++    val visible: Int? = null, val used: Int? = null, val ageSeconds: Long? = null
++)
++
++/** Screen-visible native GPS subscription, with no coordinate retention or logging. */
++internal class DashboardGps(private val context: Context, private val publish: (DashboardFix) -> Unit) {
++    private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++    private val handler = Handler(Looper.getMainLooper())
++    private var running = false
++    private var registered = false
++    private var last: Location? = null
++    private var visible: Int? = null
++    private var used: Int? = null
++    private val listener = object : LocationListener {
++        override fun onLocationChanged(location: Location) {
++            val age = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000_000
++            if (age < 0 || age > 10 || location.provider != LocationManager.GPS_PROVIDER) return
++            last = Location(location)
++            update()
++        }
++        override fun onProviderEnabled(provider: String) { update() }
++        override fun onProviderDisabled(provider: String) { last = null; update() }
++        @Deprecated("Legacy callback") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
++    }
++    private val satellites = if (Build.VERSION.SDK_INT >= 24) object : GnssStatus.Callback() {
++        override fun onSatelliteStatusChanged(status: GnssStatus) {
++            visible = status.satelliteCount
++            used = (0 until status.satelliteCount).count { status.usedInFix(it) }
++        }
++        override fun onStopped() { visible = null; used = null }
++    } else null
++    private val tick = object : Runnable {
++        override fun run() {
++            if (!running) return
++            if (!permission()) { stop(); publish(DashboardFix("Precise location permission required")); return }
++            update()
++            handler.postDelayed(this, 1000)
++        }
++    }
++    private fun permission() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
++        PackageManager.PERMISSION_GRANTED
++
++    fun start() {
++        if (running) return
++        if (!permission()) { publish(DashboardFix("Precise location permission required")); return }
++        if (!manager.allProviders.contains(LocationManager.GPS_PROVIDER)) { publish(DashboardFix("GPS unavailable")); return }
++        running = true
++        try {
++            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, listener, Looper.getMainLooper())
++            registered = true
++            if (Build.VERSION.SDK_INT >= 24 && satellites != null) manager.registerGnssStatusCallback(satellites, handler)
++            handler.post(tick)
++        } catch (_: SecurityException) { stop(); publish(DashboardFix("Precise location permission required")) }
++          catch (_: IllegalArgumentException) { stop(); publish(DashboardFix("GPS unavailable")) }
++    }
++    fun stop() {
++        running = false
++        handler.removeCallbacks(tick)
++        if (registered) {
++            manager.removeUpdates(listener)
++            if (Build.VERSION.SDK_INT >= 24 && satellites != null) manager.unregisterGnssStatusCallback(satellites)
++        }
++        registered = false
++        last = null
++        visible = null
++        used = null
++    }
++    private fun update() {
++        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
++            publish(DashboardFix("GPS disabled")); return
++        }
++        val l = last
++        val age = l?.let { ((SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000).coerceAtLeast(0) }
++        val fresh = age != null && age <= 10
++        val accurate = l != null && l.hasAccuracy() && l.accuracy.isFinite() && l.accuracy in 0f..30f
++        val valid = fresh && accurate
++        val speed = l?.speed?.takeIf { valid && l.hasSpeed() && it.isFinite() && it in 0f..70f &&
++            (Build.VERSION.SDK_INT < 26 || !l.hasSpeedAccuracy() || l.speedAccuracyMetersPerSecond in 0f..3f) }
++        val course = l?.bearing?.takeIf { speed != null && speed >= 2f && l.hasBearing() && it.isFinite() && it in 0f..360f &&
++            (Build.VERSION.SDK_INT < 26 || !l.hasBearingAccuracy() || l.bearingAccuracyDegrees in 0f..30f) }
++        publish(DashboardFix(
++            state = when { l == null -> "Waiting for GPS"; !fresh -> "GPS stale"; !accurate -> "GPS accuracy poor"; else -> "GPS fix" },
++            speed = speed?.let { kotlin.math.round(it * 3.6f).toInt() },
++            course = course?.toInt(),
++            altitude = l?.altitude?.takeIf { valid && l.hasAltitude() && it.isFinite() }?.toInt(),
++            accuracy = if (fresh && l != null && l.hasAccuracy()) "${l.accuracy.toInt()} m" else "Unavailable",
++            vertical = if (fresh && l != null && Build.VERSION.SDK_INT >= 26 && l.hasVerticalAccuracy())
++                "${l.verticalAccuracyMeters.toInt()} m" else "Unavailable",
++            speedAccuracy = if (fresh && l != null && Build.VERSION.SDK_INT >= 26 && l.hasSpeedAccuracy())
++                "%.1f m/s".format(l.speedAccuracyMetersPerSecond) else "Unavailable",
++            bearingAccuracy = if (fresh && l != null && Build.VERSION.SDK_INT >= 26 && l.hasBearingAccuracy())
++                "${l.bearingAccuracyDegrees.toInt()}°" else "Unavailable",
++            visible = visible, used = used, ageSeconds = age
++        ))
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 3f799e2..b6b52d5 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -41,9 +41,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+ 
+     fun bind(content: TextView) {
+         panel = content
+-        sensors = (if (com.andrerinas.openheadunit.BuildConfig.DEBUG) SensorDashboard(context)
+-            else TextView(context).apply { text = "Sensor dashboard unavailable"; gravity = Gravity.CENTER })
+-            .apply { visibility = View.GONE }
++        sensors = SensorDashboard(context).apply { visibility = View.GONE }
+         (panel.parent as android.widget.FrameLayout).addView(sensors,
+             android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+         orientation = HORIZONTAL
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+index 3823742..e546b8b 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -12,6 +12,10 @@ import kotlin.math.*
+ 
+ /** Visual-only dashboard. No permissions, listeners, timers, storage or receiver ownership. */
+ class SensorDashboard(context: Context) : LinearLayout(context) {
++    private var live = true
++    private var fix = DashboardFix()
++    private var gps: DashboardGps? = null
++    private val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncGps() }
+     private var page = 0
+     private var scenario = 1
+     private var night = true
+@@ -21,7 +25,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     private val controls = LinearLayout(context)
+     private val body = LinearLayout(context)
+     private val footer = TextView(context)
+-    private var sample = TelemetrySimulation.sample(scenario)
++    private var sample = TelemetrySimulation.sample(scenario).copy(speed = null, course = null, motion = false)
+     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+     private val ink get() = if (night) 0xffedf4fa.toInt() else 0xff152e3b.toInt()
+     private val muted get() = if (night) 0xff95a8b7.toInt() else 0xff4b6575.toInt()
+@@ -49,18 +53,26 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         addView(top)
+         controls.gravity = Gravity.CENTER_VERTICAL
+         val fixture = Button(context).apply {
+-            text = "Simulated · scenario"
++            text = "GPS / simulated scenarios"
+             setOnClickListener {
+                 AlertDialog.Builder(context).setTitle("Simulated telemetry")
+-                    .setSingleChoiceItems(TelemetrySimulation.names.toTypedArray(), scenario) { d, selected ->
+-                        scenario = selected
+-                        sample = TelemetrySimulation.sample(selected)
+-                        if (selected == 14) night = true
++                    .setSingleChoiceItems((listOf("Live tablet GPS") + if (BuildConfig.DEBUG) TelemetrySimulation.names else emptyList<String>()).toTypedArray(), if (live) 0 else scenario + 1) { d, selected ->
++                        live = selected == 0
++                        if (live && android.os.Build.VERSION.SDK_INT >= 23 &&
++                            context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
++                            (context as? android.app.Activity)?.requestPermissions(arrayOf(
++                                android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), 117)
++                        }
++                        scenario = (selected - 1).coerceAtLeast(0)
++                        sample = TelemetrySimulation.sample(scenario)
++                        if (!live && scenario == 14) night = true
++                        if (live) sample = sample.copy(speed = null, course = null, motion = false)
++                        syncGps()
+                         render(); d.dismiss()
+                     }.show()
+             }
+         }
+-        if (BuildConfig.DEBUG) controls.addView(fixture, LayoutParams(0, dp(48), 1f))
++        controls.addView(fixture, LayoutParams(0, dp(48), 1f))
+         val appearance = Button(context).apply {
+             text = "Day / Night"
+             contentDescription = "Toggle dashboard day and night appearance"
+@@ -72,9 +84,42 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+         footer.textSize = 13f
+         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
++        gps = DashboardGps(context) { next ->
++            if (fix == next) return@DashboardGps
++            fix = next
++            if (live) {
++                sample = sample.copy(speed = next.speed, course = next.course, accuracy = next.accuracy,
++                    motion = false, stale = next.state != "GPS fix")
++                render()
++            }
++        }
+         render()
+     }
+ 
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.addObserver(lifecycleObserver)
++        syncGps()
++    }
++    override fun onDetachedFromWindow() {
++        gps?.stop()
++        (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.removeObserver(lifecycleObserver)
++        super.onDetachedFromWindow()
++    }
++    override fun onVisibilityChanged(changedView: View, visibility: Int) {
++        super.onVisibilityChanged(changedView, visibility)
++        syncGps()
++    }
++    override fun onWindowVisibilityChanged(visibility: Int) {
++        super.onWindowVisibilityChanged(visibility)
++        syncGps()
++    }
++    private fun syncGps() {
++        val foreground = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
++            ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
++        if (live && isShown && windowVisibility == VISIBLE && foreground) gps?.start() else gps?.stop()
++    }
++
+     private fun render() {
+         setBackgroundColor(ground)
+         heading.setTextColor(ink)
+@@ -86,9 +131,10 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+         }
+         footer.setTextColor(muted)
+-        footer.text = "SIMULATED  ·  ${sample.scenario}     •     " +
++        footer.text = if (live) "TABLET GPS  ·  ${fix.state}   •   Trips and motion unavailable" else "SIMULATED  ·  ${sample.scenario}     •     " +
+             (if (sample.phone) "Phone connected" else "Phone disconnected") +
+             "     •     Battery ${sample.battery}%"
++        val scrollPosition = (body.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+         body.removeAllViews()
+         if (page == 0) {
+             (canvasView.parent as? android.view.ViewGroup)?.removeView(canvasView)
+@@ -99,7 +145,10 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             val rows = LinearLayout(context).apply { orientation = VERTICAL }
+             scroll.addView(rows)
+             body.addView(scroll)
+-            if (page == 1) trip(rows) else system(rows)
++            scroll.post { scroll.scrollTo(0, scrollPosition) }
++            if (page == 1) {
++                if (live) section(rows, "Trip computer", listOf("Trip recording" to "Not implemented")) else trip(rows)
++            } else system(rows)
+         }
+     }
+ 
+@@ -149,6 +198,17 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+     }
+ 
+     private fun system(rows: LinearLayout) {
++        if (live) {
++            section(rows, "GNSS · Tablet GPS", listOf(
++                "Fix / last update" to "${fix.state} / ${fix.ageSeconds?.let { "$it s" } ?: "Unavailable"}",
++                "Horizontal / vertical accuracy" to "${fix.accuracy} / ${fix.vertical}",
++                "Speed / bearing accuracy" to "${fix.speedAccuracy} / ${fix.bearingAccuracy}",
++                "Satellites visible / used" to "${fix.visible ?: "—"} / ${fix.used ?: "—"}",
++                "Altitude" to "${fix.altitude?.let { "$it m · WGS84" } ?: "Unavailable"}"
++            ))
++            section(rows, "Other diagnostics", listOf("Connectivity / battery / motion" to "Not integrated"))
++            return
++        }
+         section(rows, "GNSS · Simulated", listOf(
+             "Fix / last update" to (if (sample.stale) "Stale · 18 seconds" else "3D fix · 0.4 seconds"),
+             "Horizontal / vertical accuracy" to "${sample.accuracy} / 8 m",
+@@ -214,7 +274,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+             text(canvas, sample.speed?.toString() ?: "—", cx, cy + 18, 68f, ink, true)
+             text(canvas, "km/h", cx, cy + 48, 18f, muted, true)
+-            text(canvas, if (sample.stale) "GPS STALE · 18 s" else "GPS FIX · ${sample.accuracy}",
++            text(canvas, if (live) "${fix.state} · ${fix.accuracy}" else if (sample.stale) "GPS STALE · 18 s" else "GPS FIX · ${sample.accuracy}",
+                 cx, primary - 24, 15f, muted, true)
+             val bx = cx + cw + gap
+             text(canvas, "COURSE", bx, 43f, 16f, muted, true)
+@@ -223,7 +283,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             text(canvas,"N",bx,cy-radius-8,14f,accent,true)
+             text(canvas,"W",bx-radius+14,cy+5,13f,muted,true)
+             text(canvas,"E",bx+radius-14,cy+5,13f,muted,true)
+-            text(canvas,if (sample.course == null) "—" else "NW",bx,cy+7,43f,ink,true)
++            text(canvas,sample.course?.let { listOf("N","NE","E","SE","S","SW","W","NW")[((it + 22) / 45) % 8] } ?: "—",bx,cy+7,43f,ink,true)
+             text(canvas,sample.course?.let { "$it°" } ?: "Course unavailable",bx,cy+38,18f,muted,true)
+             text(canvas,"GNSS direction of travel",bx,primary-24,15f,muted,true)
+             val gx = bx + cw + gap
+@@ -249,7 +309,7 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             text(canvas,if (sample.motion) "%.2f g".format(java.util.Locale.US,hypot(sample.lateral,sample.longitudinal)) else "Unavailable",
+                 gx,primary-24,18f,accent,true)
+             val labels = listOf("TRIP DISTANCE","ELAPSED","AVERAGE SPEED","ALTITUDE")
+-            val values = listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
++            val values = if (live) listOf("—","—","—",fix.altitude?.let { "$it m" } ?: "—") else listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
+             val sw=(w-gap*3)/4
+             for(i in 0..3) {
+                 card(canvas,i*(sw+gap),primary,sw,secondary-12)
+@@ -258,9 +318,9 @@ class SensorDashboard(context: Context) : LinearLayout(context) {
+             }
+             val top=primary+secondary
+             card(canvas,0f,top,w,h-top-5)
+-            val samples=TelemetrySimulation.history(scenario)
++            val samples=if (live) List<Float?>(61) { null } else TelemetrySimulation.history(scenario)
+             text(canvas,"SPEED HISTORY · LAST 5 MIN",18f,top+28,14f,muted)
+-            text(canvas,"Peak  ${samples.filterNotNull().maxOrNull()?.roundToInt()} km/h",w-180,top+28,14f,accent)
++            text(canvas,"Peak  ${samples.filterNotNull().maxOrNull()?.roundToInt() ?: "—"} km/h",w-180,top+28,14f,accent)
+             val left=55f; val right=w-25; val bottom=h-35; val chartTop=top+48
+             for (tick in listOf(0,60,120)) {
+                 val yy=bottom-(bottom-chartTop)*tick/120
