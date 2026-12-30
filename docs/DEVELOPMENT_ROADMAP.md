@@ -8,6 +8,8 @@
 4. 0.0.5 — [debug dependency audit passed](PLAY_SERVICES_AUDIT.md). Scope — remove tablet Play Services dependency and verify dependency graph.
 5. 0.0.6 — [DriveHub receiver and audio checks passed](RECEIVER_BASELINE.md). Stock comparisons pending.
 6. 0.0.7 — [toolbar and projection checks passed](TOOLBAR_PROTOTYPE.md).
-7. Subsequent independent gates cover panel continuity, navigation, media, sensors, optional phone control and parked audio in turn. Video remains blocked pending safety evidence.
+7. 0.0.8 — [20/20 panel switches passed](TOOLBAR_PROTOTYPE.md#008--panel-continuity-passed).
+8. 0.0.9 — live next-turn direction and distance.
+9. Subsequent independent gates cover media, sensors, optional phone control and parked audio in turn. Video remains blocked pending safety evidence.
 
 Commit and tag each accepted result with its test evidence.

@@ -11,3 +11,7 @@ Owner confirmed five icons above live hotspot projection and correct map taps ne
 The owner confirmed all remaining checks passed. Map pan and pinch worked. Dragging from the toolbar into projection left the map stationary. VLC, radio and sensor demos opened. Back and the Android Auto selector each restored projection. Video stayed disabled and all five selectors cleared the system bars.
 
 Accepted for the tested configuration. Repeated switching and session continuity belong to 0.0.8.
+
+## 0.0.8 · Panel continuity passed
+
+On 30 December 2026 the owner reported 20 successful switches between projection and mock panels on the 0.0.7 build. No issues were reported. This functional check did not collect session IDs, frame times or audio traces. The installed APK stayed the same.

@@ -1,4 +1,4 @@
-# DriveHub · 0.0.7
+# DriveHub · 0.0.8
 
 [Toolbar and projection checks](docs/TOOLBAR_PROTOTYPE.md)
 
