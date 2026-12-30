@@ -27,3 +27,5 @@ USB retry succeeded. Before updating, secure location_mode=3 and cmd location is
 Follow-up while owner reported Location off: current user 0, cmd location is-location-enabled=true, secure location_mode=3, gps provider enabled=true and allowed=true. SensorDashboard visible. Opened Android Location settings for owner verification without changing the toggle. This contradiction remains unresolved; no additional fix or successful disabled-state test claimed.
 
 Owner disabled the main Use location switch from Android Location settings and confirmed the dashboard footer changed to GPS disabled. Disabled-state label PASS by owner observation. Clearing speed/altitude, re-enabling reception, permission denial and lifecycle teardown remain separately unverified.
+
+Owner confirmed GPS fix returned after re-enabling the tablet main Location switch. Disable/re-enable status recovery PASS by owner observation. Recovery time and independent position/speed accuracy were not measured. Unknown-value clearing, permission denial, stale-update behavior and listener shutdown remain pending.
