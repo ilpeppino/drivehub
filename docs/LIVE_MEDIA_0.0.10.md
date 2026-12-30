@@ -9,3 +9,5 @@ While stationary verify title changes, missing artist, track replacement, active
 Installed in place on the authorized Tab A8. The installed checksum matched the candidate. Audio Sink remained false. USB disconnected during the launch command, so startup and live media require owner confirmation. The reference app was not targeted.
 
 Owner confirmed VLC title and artist appear in the projection toolbar with no active route. Startup and first live metadata display passed by owner observation. Track replacement, missing artist, guidance priority, cancellation revealing latest media, disconnect clearing and audio continuity remain pending.
+
+Owner confirmed that skipping to another VLC track updated the toolbar and playback continued through the Volvo speakers. Track replacement and audio continuity for this action passed.
