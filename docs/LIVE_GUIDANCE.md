@@ -27,3 +27,7 @@ Build and 19 focused tests passed. Verified matching signer and in-place update 
 ## 0.0.9d · Right-aligned guidance
 
 Updated the cumulative 0009 patch. Build and 19 focused tests passed. In-place installation and checksum verification passed (cc7ddfda76903979d1c4842eb0f6ef23ef2641f76ea6df1a8c1c19788c8c095c). Projection resumed on the tablet. At 1920 px width the selectors ended at x=399. The primary arrow occupied x=1410–1470, distance x=1470–1541 and road x=1541–1905. The 15 px end padding matches the design. This sample carried DEPART and formatted distance with no following maneuver. Dual-arrow layout remains pending a live second step.
+
+## Validation checkpoint
+
+Owner confirmed primary icon, distance, road and clearing after cancellation on 009d. Following arrow still needs a two-step hardware sample. See the [validation report](VALIDATION_0.0.9.md) for evidence and outstanding regressions. Candidate patches 0009a and 0009b are host-only.

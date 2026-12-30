@@ -1,4 +1,6 @@
-# DriveHub · 0.0.8
+# DriveHub · 0.0.9 validation
+
+[Validation report and decision](docs/VALIDATION_0.0.9.md) · [Guidance evidence](docs/LIVE_GUIDANCE.md)
 
 [Toolbar and projection checks](docs/TOOLBAR_PROTOTYPE.md)
 

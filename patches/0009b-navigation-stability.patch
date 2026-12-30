@@ -1,0 +1,151 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigation.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigation.kt
+index d836966..6e7134c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigation.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigation.kt
+@@ -58,15 +58,7 @@ internal class AapNavigation(
+                 try {
+                     val detail = message.parse(NavigationStatus.NextTurnDetail.newBuilder()).buildPartial()
+                     snapshot.nextTurnDetail = AapNavigationHelper.TimedMessage(detail, helper.nowElapsedRealtimeMs())
+-                    AppLog.d(
+-                        "Nav: NextTurnDetail " +
+-                            "road='${detail.road}' " +
+-                            "hasNextTurn=${detail.hasNextTurn()} nextTurn=${if (detail.hasNextTurn()) detail.nextTurn else "(none)"} " +
+-                            "hasSide=${detail.hasSide()} side=${if (detail.hasSide()) detail.side else "(none)"} " +
+-                            "hasTurnNumber=${detail.hasTurnNumber()} turnNumber=${if (detail.hasTurnNumber()) detail.turnNumber else "(none)"} " +
+-                            "hasTurnAngle=${detail.hasTurnAngle()} turnAngle=${if (detail.hasTurnAngle()) detail.turnAngle else "(none)"} " +
+-                            "hasImage=${detail.hasImage()} imageBytes=${if (detail.hasImage()) detail.image.size() else 0}"
+-                    )
++                    AppLog.d("Nav: legacy detail hasTurn=${detail.hasNextTurn()} hasSide=${detail.hasSide()}")
+                     scheduleDebouncedBroadcast(NAV_EVENT_TYPE_TURN)
+                     if (settings.showNavigationNotifications) {
+                         scheduleNotification(null)
+@@ -81,14 +73,8 @@ internal class AapNavigation(
+                 try {
+                     val event = message.parse(NavigationStatus.NextTurnDistanceEvent.newBuilder()).buildPartial()
+                     snapshot.nextTurnDistance = AapNavigationHelper.TimedMessage(event, helper.nowElapsedRealtimeMs())
+-                    val distanceMeters = event.distanceMeters.takeIf { it >= 0 }
+-                    AppLog.d(
+-                        "Nav: NextTurnDistanceEvent hasDistance=${event.hasDistanceMeters()} " +
+-                                "distance=${event.distanceMeters} hasTime=${event.hasTimeToTurnSeconds()} " +
+-                                "time=${event.timeToTurnSeconds} " +
+-                                "hasDisplayDistance=${event.hasDisplayDistanceE3()} displayDistanceE3=${if (event.hasDisplayDistanceE3()) event.displayDistanceE3 else "(none)"} " +
+-                                "hasDisplayUnit=${event.hasDisplayDistanceUnit()} displayUnit=${if (event.hasDisplayDistanceUnit()) event.displayDistanceUnit else "(none)"}"
+-                    )
++                    val distanceMeters = legacyStepMeters(event)
++                    AppLog.d("Nav: legacy distance present=${distanceMeters != null}")
+                     scheduleDebouncedBroadcast(NAV_EVENT_TYPE_TURN)
+                     if (settings.showNavigationNotifications) {
+                         scheduleNotification(distanceMeters)
+@@ -103,18 +89,7 @@ internal class AapNavigation(
+                 try {
+                     val state = message.parse(NavigationStatus.NavigationState.newBuilder()).build()
+                     snapshot.navigationState = AapNavigationHelper.TimedMessage(state, helper.nowElapsedRealtimeMs())
+-                    val firstStep = state.stepsList.firstOrNull()
+-                    val firstManeuver = firstStep?.takeIf { it.hasManeuver() }?.maneuver
+-                    AppLog.d(
+-                        "Nav: NavigationState " +
+-                            "steps=${state.stepsCount} destinations=${state.destinationsCount} " +
+-                            "maneuverRoad=${NavigationRoadPolicy.maneuverRoad(state, null) ?: "(none)"} " +
+-                            "hasFirstManeuver=${firstManeuver != null} " +
+-                            "firstManeuverType=${firstManeuver?.takeIf { it.hasType() }?.type ?: "(none)"} " +
+-                            "hasRoundaboutExitNumber=${firstManeuver?.hasRoundaboutExitNumber() == true} " +
+-                            "hasRoundaboutExitAngle=${firstManeuver?.hasRoundaboutExitAngle() == true} " +
+-                            "lanes=${firstStep?.lanesCount ?: 0}"
+-                    )
++                    AppLog.d("Nav: state hasStep=${state.stepsCount > 0} hasFollowing=${state.stepsCount > 1}")
+                     scheduleDebouncedBroadcast(NAV_EVENT_TYPE_STATE)
+                     true
+                 } catch (e: Exception) {
+@@ -126,22 +101,7 @@ internal class AapNavigation(
+                 try {
+                     val position = message.parse(NavigationStatus.NavigationCurrentPosition.newBuilder()).build()
+                     snapshot.currentPosition = AapNavigationHelper.TimedMessage(position, helper.nowElapsedRealtimeMs())
+-                    val stepDistance = position.takeIf { it.hasStepDistance() }?.stepDistance
+-                    val dest = position.destinationDistancesList.firstOrNull()
+-                    AppLog.d(
+-                        "Nav: CurrentPosition " +
+-                            "currentRoad=${NavigationRoadPolicy.currentRoad(position) ?: "(none)"} " +
+-                            "hasStepDistance=${stepDistance != null} " +
+-                            "stepDistanceMeters=${stepDistance?.takeIf { it.hasDistance() && it.distance.hasMeters() }?.distance?.meters ?: "(none)"} " +
+-                            "timeToStepSeconds=${stepDistance?.takeIf { it.hasTimeToStepSeconds() }?.timeToStepSeconds ?: "(none)"} " +
+-                            "destinations=${position.destinationDistancesCount} " +
+-                            "hasDestinationEta=${dest?.hasEstimatedTimeAtArrival() == true} " +
+-                            "destinationEta=${dest?.takeIf { it.hasEstimatedTimeAtArrival() }?.estimatedTimeAtArrival ?: "(none)"} " +
+-                            "hasDestinationRemainingTime=${dest?.hasTimeToArrivalSeconds() == true} " +
+-                            "destinationRemainingTime=${dest?.takeIf { it.hasTimeToArrivalSeconds() }?.timeToArrivalSeconds ?: "(none)"} " +
+-                            "hasDestinationRemainingDistance=${dest?.takeIf { it.hasDistance() && it.distance.hasMeters() } != null} " +
+-                            "destinationRemainingDistance=${dest?.takeIf { it.hasDistance() && it.distance.hasMeters() }?.distance?.meters ?: "(none)"}"
+-                    )
++                    AppLog.d("Nav: position hasStepDistance=${position.hasStepDistance()}")
+                     scheduleDebouncedBroadcast(NAV_EVENT_TYPE_CURRENT_POSITION)
+                     true
+                 } catch (e: Exception) {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
+index 2008db7..c16fdb2 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapNavigationHelper.kt
+@@ -185,7 +185,7 @@ class AapNavigationHelper(
+             ?.takeIf { it.hasDistance() && it.distance.hasMeters() }
+             ?.distance
+             ?.meters
+-            ?: turnDistance?.takeIf { it.hasDistanceMeters() }?.distanceMeters?.takeIf { it >= 0 }
++            ?: turnDistance?.let(::legacyStepMeters)
+         val timeSeconds = stepDistance
+             ?.takeIf { it.hasTimeToStepSeconds() }
+             ?.timeToStepSeconds
+@@ -737,3 +737,8 @@ internal fun phoneStepDistance(distance: NavigationStatus.NavigationDistance): S
+     }
+     return "$value $unit"
+ }
++
++// Protobuf returns zero for an absent optional field. Only a transmitted zero means "now".
++@Suppress("DEPRECATION")
++internal fun legacyStepMeters(event: NavigationStatus.NextTurnDistanceEvent): Int? =
++    event.distanceMeters.takeIf { event.hasDistanceMeters() && it >= 0 }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 4f2569c..c248b5c 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -113,9 +113,13 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+ 
+     fun updateGuidance(next: NightOverlayState.Navigation?) {
+         if (guidance == next) return
+-        // Field availability only. Keep route names and coordinates out of diagnostics.
+-        android.util.Log.i("DriveHubNav", "active=${next != null} icon=${next?.icon} following=${next?.followingIcon} " +
+-            "meters=${next?.distanceMeters != null} formatted=${next?.displayDistance != null}")
++        // A single debug marker per availability change, without names, directions or distances.
++        if (com.andrerinas.openheadunit.BuildConfig.DEBUG &&
++            (guidance?.icon != next?.icon || guidance?.followingIcon != next?.followingIcon ||
++                (guidance == null) != (next == null))) {
++            android.util.Log.d("DriveHubNav", "active=${next != null} primary=${next?.icon != null} " +
++                "following=${next?.followingIcon != null}")
++        }
+         guidance = next
+         renderContext()
+     }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt
+index 8144864..61bde58 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/DriveHubGuidanceTest.kt
+@@ -2,6 +2,7 @@ package com.andrerinas.openheadunit.aap
+ 
+ import com.andrerinas.openheadunit.R
+ import com.andrerinas.openheadunit.aap.protocol.proto.NavigationStatus.NavigationDistance
++import com.andrerinas.openheadunit.aap.protocol.proto.NavigationStatus.NextTurnDistanceEvent
+ import org.junit.Assert.assertEquals
+ import org.junit.Test
+ 
+@@ -46,4 +47,13 @@ class DriveHubGuidanceTest {
+         assertEquals(null, phoneStepDistance(step.setDisplayValue("-1")
+             .setDisplayUnits(NavigationDistance.DistanceUnits.METERS).build()))
+     }
++
++    @Suppress("DEPRECATION")
++    @Test fun legacyNotificationAndToolbarDistinguishAbsentFromExplicitZero() {
++        val event = NextTurnDistanceEvent.newBuilder()
++        assertEquals(null, legacyStepMeters(event.buildPartial()))
++        assertEquals(null, legacyStepMeters(event.setDistanceMeters(-1).buildPartial()))
++        assertEquals(0, legacyStepMeters(event.setDistanceMeters(0).buildPartial()))
++        assertEquals(42, legacyStepMeters(event.setDistanceMeters(42).buildPartial()))
++    }
+ }

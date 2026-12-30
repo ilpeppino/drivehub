@@ -1,0 +1,313 @@
+diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+index 1a0aa7a..9fbc4fc 100644
+--- a/app/src/main/res/values-ar/strings.xml
++++ b/app/src/main/res/values-ar/strings.xml
+@@ -788,6 +788,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">ما دامت الشاشة الرئيسية ظاهرة وهذه الوحدة غير متصلة بأي شبكة WiFi، تطلب من Android بحثًا عن WiFi: فورًا، ثم كل 35 ثانية لمدة دقيقتين، ثم مرة كل دقيقة. وهكذا تنضم الوحدة إلى نقطة اتصال الهاتف أسرع. يسمح Android بأربع عمليات بحث في دقيقتين، ولا يسمح بأي منها في الخلفية.</string>
+ 
+     <string name="helper_strategy_label">طريقة اتصال المساعد</string>
++    <string name="helper_strategy_help">يختار كيف يتشارك الهاتف وهذه الوحدة شبكة في وضع Wireless Helper. يستخدم «WiFi عادي» شبكة يتشاركها الطرفان أصلًا. ينشئ WiFi Direct رابطًا خاصًا. تنضم «نقطة اتصال الهاتف» إلى نقطة اتصال الهاتف. تجعل «نقطة اتصال الشاشة» هذه الوحدة نقطة الوصول. غيّره إذا لم يعثر الهاتف على هذه الوحدة.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi عادي (NSD)</item>
+         <item>WiFi مباشر (P2P)</item>
+diff --git a/app/src/main/res/values-cs/strings.xml b/app/src/main/res/values-cs/strings.xml
+index 50454f5..8713000 100644
+--- a/app/src/main/res/values-cs/strings.xml
++++ b/app/src/main/res/values-cs/strings.xml
+@@ -788,6 +788,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Dokud je zobrazená domovská obrazovka a tato jednotka není v žádné síti Wi-Fi, požádá Android o hledání Wi-Fi: hned, dvě minuty každých 35 sekund, pak jednou za minutu. Jednotka se tak dřív připojí k hotspotu telefonu. Android povoluje čtyři hledání za dvě minuty a na pozadí žádné.</string>
+ 
+     <string name="helper_strategy_label">Metoda připojení pomocníka</string>
++    <string name="helper_strategy_help">Určuje, jak telefon a toto autorádio sdílejí síť v režimu Wireless Helper. Společná Wi-Fi používá síť, kterou už sdílejí oba. Wi-Fi Direct vytvoří soukromé spojení. Hotspot telefonu se připojí k hotspotu telefonu. Hotspot autorádia udělá z tohoto autorádia přístupový bod. Změňte ho, když telefon toto autorádio nenajde.</string>
+     <string-array name="helper_strategies">
+         <item>Společná Wi-Fi (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index cb0771a..b078794 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -854,6 +854,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Solange der Startbildschirm zu sehen ist und dieses Gerät mit keinem WLAN verbunden ist, bittet es Android um eine WLAN-Suche: sofort, zwei Minuten lang alle 35 Sekunden, danach einmal pro Minute. So verbindet sich das Gerät früher mit dem Hotspot des Handys. Android erlaubt vier Suchen in zwei Minuten und im Hintergrund keine.</string>
+ 
+     <string name="helper_strategy_label">Verbindungsmethode (Helper)</string>
++    <string name="helper_strategy_help">Legt fest, wie Smartphone und dieses Gerät im Modus Wireless Helper ein Netzwerk teilen. Gemeinsames WLAN nutzt ein Netzwerk, in dem beide schon sind. WiFi Direct baut eine private Verbindung auf. Handy-Hotspot tritt dem Hotspot des Smartphones bei. Headunit-Hotspot macht dieses Gerät zum Zugangspunkt. Ändere es, wenn das Smartphone dieses Gerät nicht findet.</string>
+     <string-array name="helper_strategies">
+         <item>Gemeinsames WLAN (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-es-rES/strings.xml b/app/src/main/res/values-es-rES/strings.xml
+index 1d3d489..43c1524 100644
+--- a/app/src/main/res/values-es-rES/strings.xml
++++ b/app/src/main/res/values-es-rES/strings.xml
+@@ -789,6 +789,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Mientras se muestra la pantalla de inicio y esta unidad no está en ninguna red Wi-Fi, pide a Android una búsqueda de Wi-Fi: enseguida, cada 35 segundos durante dos minutos y luego una vez por minuto. Así la unidad se une antes a la zona Wi-Fi del teléfono. Android permite cuatro búsquedas en dos minutos y ninguna en segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estrategia de conexión (Helper)</string>
++    <string name="helper_strategy_help">Elige cómo comparten red el móvil y esta unidad en el modo Wireless Helper. WiFi Común usa una red que ambos ya comparten. WiFi Direct crea un enlace privado. Punto de acceso del móvil se une al punto de acceso del móvil. Punto de acceso de la radio convierte esta unidad en el punto de acceso. Cámbialo si el móvil no encuentra esta unidad.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Común (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 11fdc64..0721a67 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -789,6 +789,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Mientras se muestra la pantalla de inicio y esta unidad no está en ninguna red Wi-Fi, pide a Android una búsqueda de Wi-Fi: enseguida, cada 35 segundos durante dos minutos y luego una vez por minuto. Así la unidad se une antes a la zona Wi-Fi del teléfono. Android permite cuatro búsquedas en dos minutos y ninguna en segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estrategia de conexión del Helper</string>
++    <string name="helper_strategy_help">Elige cómo comparten red el teléfono y esta unidad en el modo Wireless Helper. WiFi Común usa una red que ambos ya comparten. WiFi Direct crea un enlace privado. Punto de acceso del teléfono se une al hotspot del teléfono. Punto de acceso de la radio convierte esta unidad en el punto de acceso. Cámbialo si el teléfono no encuentra esta unidad.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Común (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 9588b1c..5e2ab57 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1170,6 +1170,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Tant que l’écran d’accueil est affiché et que cette unité n’est connectée à aucun Wi-Fi, elle demande à Android une recherche Wi-Fi : tout de suite, toutes les 35 secondes pendant deux minutes, puis une fois par minute. L’unité rejoint ainsi plus tôt le point d’accès du téléphone. Android autorise quatre recherches en deux minutes, et aucune en arrière-plan.</string>
+ 
+     <string name="helper_strategy_label">Stratégie de connexion de l\'assistant</string>
++    <string name="helper_strategy_help">Choisit comment le téléphone et cet appareil partagent un réseau en mode Assistant sans fil. Wifi commun utilise un réseau déjà partagé par les deux. WiFi Direct crée une liaison privée. Point d\'accès du téléphone rejoint le point d\'accès du téléphone. Point d\'accès de l\'autoradio fait de cet appareil le point d\'accès. Changez-le si le téléphone ne trouve pas cet appareil.</string>
+     <string-array name="helper_strategies">
+         <item>Wifi commun (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 9794c1b..803590e 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1408,6 +1408,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">जब तक होम स्क्रीन दिख रही है और यह यूनिट किसी वाई-फ़ाई नेटवर्क पर नहीं है, यह Android से वाई-फ़ाई खोज माँगती है: तुरंत, दो मिनट तक हर 35 सेकंड, फिर हर मिनट एक बार। इससे यूनिट फ़ोन के हॉटस्पॉट से जल्दी जुड़ती है। Android दो मिनट में चार खोज की अनुमति देता है, और बैकग्राउंड में एक भी नहीं।</string>
+ 
+     <string name="helper_strategy_label">हेल्पर कनेक्शन का तरीका</string>
++    <string name="helper_strategy_help">तय करता है कि वायरलेस हेल्पर मोड में फ़ोन और यह यूनिट नेटवर्क कैसे साझा करें। सामान्य वाई-फ़ाई उस नेटवर्क का इस्तेमाल करता है जिस पर दोनों पहले से हैं। WiFi Direct निजी लिंक बनाता है। फ़ोन हॉटस्पॉट फ़ोन के हॉटस्पॉट से जुड़ता है। हेडयूनिट हॉटस्पॉट इस यूनिट को एक्सेस पॉइंट बनाता है। फ़ोन को यह यूनिट न मिले, तो इसे बदलें।</string>
+     <string-array name="helper_strategies">
+         <item>सामान्य वाई-फ़ाई (NSD)</item>
+         <item>वाई-फ़ाई डायरेक्ट (P2P)</item>
+diff --git a/app/src/main/res/values-hu/strings.xml b/app/src/main/res/values-hu/strings.xml
+index 8f92086..431cf51 100644
+--- a/app/src/main/res/values-hu/strings.xml
++++ b/app/src/main/res/values-hu/strings.xml
+@@ -787,6 +787,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Amíg a kezdőképernyő látszik, és ez az egység nincs Wi-Fi hálózaton, Wi-Fi keresést kér az Androidtól: azonnal, két percig 35 másodpercenként, utána percenként egyszer. Így az egység hamarabb csatlakozik a telefon hotspotjához. Az Android két perc alatt négy keresést enged, a háttérben egyet sem.</string>
+ 
+     <string name="helper_strategy_label">Csatlakozási stratégia (Helper)</string>
++    <string name="helper_strategy_help">Kiválasztja, hogyan osztozik a telefon és a fejegység hálózaton Wireless Helper módban. A Közös Wifi olyan hálózatot használ, amelyen mindkettő már osztozik. A WiFi Direct privát kapcsolatot hoz létre. A Telefon hotspot a telefon hotspotjához csatlakozik. A Fejegység hotspot a fejegységet teszi hozzáférési ponttá. Módosítsa, ha a telefon nem találja a fejegységet.</string>
+     <string-array name="helper_strategies">
+         <item>Közös Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-in/strings.xml b/app/src/main/res/values-in/strings.xml
+index efb7239..ea2918f 100644
+--- a/app/src/main/res/values-in/strings.xml
++++ b/app/src/main/res/values-in/strings.xml
+@@ -1410,6 +1410,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Selama layar utama tampil dan unit ini tidak berada di jaringan WiFi mana pun, unit meminta Android memindai WiFi: segera, setiap 35 detik selama dua menit, lalu sekali per menit. Dengan begitu unit lebih cepat bergabung ke hotspot ponsel. Android mengizinkan empat pemindaian dalam dua menit, dan tidak ada di latar belakang.</string>
+ 
+     <string name="helper_strategy_label">Strategi Koneksi Helper</string>
++    <string name="helper_strategy_help">Memilih cara ponsel dan unit ini berbagi jaringan dalam mode Wireless Helper. Wi-Fi Umum memakai jaringan yang sudah dipakai keduanya. WiFi Direct membuat tautan privat. Hotspot Ponsel bergabung ke hotspot ponsel. Hotspot Headunit menjadikan unit ini titik akses. Ubah jika ponsel tidak menemukan unit ini.</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi Umum (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 91d60cf..6b0ae3e 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -795,6 +795,7 @@
+     <string name="headunit_server_auto_wifi_scan_summary">Mentre la schermata Home è visibile e nessun WiFi è connesso.</string>
+     <string name="headunit_server_auto_wifi_scan_help">Mentre la schermata Home è visibile e questa unità non è su nessuna rete WiFi, chiede ad Android una ricerca WiFi: subito, ogni 35 secondi per due minuti, poi una volta al minuto. Così l’unità si collega prima all’hotspot del telefono. Android consente quattro ricerche in due minuti e nessuna in background.</string>
+     <string name="helper_strategy_label">Metodo di connessione (Helper)</string>
++    <string name="helper_strategy_help">Sceglie come telefono e questa unità condividono una rete in modalità Wireless Helper. WiFi Comune usa una rete che entrambi condividono già. WiFi Direct crea un collegamento privato. Hotspot del telefono si unisce all\'hotspot del telefono. Hotspot dell\'unità rende questa unità il punto di accesso. Cambialo se il telefono non trova questa unità.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comune (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 0ce2000..24a10e9 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -797,6 +797,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">ホーム画面の表示中に本機がどのWi-Fiネットワークにも接続していないと、AndroidにWi-Fiスキャンを依頼します：すぐに1回、2分間は35秒ごと、その後は1分ごと。これで本機はスマートフォンのテザリングに早く接続できます。Androidが許可するのは2分間に4回までで、バックグラウンドでは許可されません。</string>
+ 
+     <string name="helper_strategy_label">ヘルパーの接続方式</string>
++    <string name="helper_strategy_help">Wireless Helper モードで、スマートフォンとこの機器がネットワークを共有する方法を選びます。共通 Wifi は、両方がすでに参加しているネットワークを使います。WiFi Direct は専用のリンクを作ります。スマホのホットスポットは、スマートフォンのホットスポットに参加します。車載機のホットスポットは、この機器をアクセスポイントにします。スマートフォンがこの機器を見つけられないときに変更してください。</string>
+     <string-array name="helper_strategies">
+         <item>共通 Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-ka/strings.xml b/app/src/main/res/values-ka/strings.xml
+index 1ac5bb4..7d41f3e 100644
+--- a/app/src/main/res/values-ka/strings.xml
++++ b/app/src/main/res/values-ka/strings.xml
+@@ -845,6 +845,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">სანამ მთავარი ეკრანი ჩანს და ეს მოწყობილობა არცერთ WiFi ქსელს არ უერთდება, ის Android-ს WiFi-ის სკანირებას სთხოვს: მაშინვე, ორი წუთის განმავლობაში ყოველ 35 წამში, შემდეგ წუთში ერთხელ. ასე მოწყობილობა ტელეფონის ჰოტსპოტს უფრო ადრე უერთდება. Android ორ წუთში ოთხ სკანირებას უშვებს, ფონურ რეჟიმში კი არცერთს.</string>
+ 
+     <string name="helper_strategy_label">დამხმარე კავშირის სტრატეგია</string>
++    <string name="helper_strategy_help">ირჩევს, როგორ იზიარებენ ტელეფონი და ეს მოწყობილობა ქსელს Wireless Helper-ის რეჟიმში. „საერთო Wi-Fi“ იყენებს ქსელს, რომელშიც ორივე უკვე არის. WiFi Direct ქმნის კერძო კავშირს. „ტელეფონის ჰოტსპოტი“ უერთდება ტელეფონის ჰოტსპოტს. „ჰედუნიტის ჰოტსპოტი“ ამ მოწყობილობას წვდომის წერტილად აქცევს. შეცვალეთ, თუ ტელეფონი ამ მოწყობილობას ვერ პოულობს.</string>
+     <string-array name="helper_strategies">
+         <item>საერთო Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 9139d57..2d866a9 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -872,6 +872,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">홈 화면이 표시되고 이 기기가 어떤 Wi-Fi 네트워크에도 연결되지 않은 동안 Android에 Wi-Fi 검색을 요청합니다: 즉시, 2분 동안 35초마다, 그 후 1분마다. 그러면 기기가 휴대폰 핫스팟에 더 빨리 연결됩니다. Android는 2분에 4번까지 검색을 허용하며 백그라운드에서는 허용하지 않습니다.</string>
+ 
+     <string name="helper_strategy_label">Wireless Helper 연결 방식</string>
++    <string name="helper_strategy_help">Wireless Helper 모드에서 휴대전화와 이 기기가 네트워크를 공유하는 방법을 선택합니다. 같은 Wi-Fi 네트워크는 둘 다 이미 사용하는 네트워크를 씁니다. Wi-Fi Direct는 전용 링크를 만듭니다. 휴대전화 핫스팟은 휴대전화의 핫스팟에 연결합니다. 헤드유닛 핫스팟은 이 기기를 액세스 포인트로 만듭니다. 휴대전화가 이 기기를 찾지 못하면 변경하세요.</string>
+     <string-array name="helper_strategies">
+     <item>같은 Wi-Fi 네트워크(NSD)</item>
+         <item>Wi-Fi Direct(P2P)</item>
+diff --git a/app/src/main/res/values-nl/strings.xml b/app/src/main/res/values-nl/strings.xml
+index 2c18ac4..3c0ed87 100644
+--- a/app/src/main/res/values-nl/strings.xml
++++ b/app/src/main/res/values-nl/strings.xml
+@@ -788,6 +788,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Zolang het startscherm zichtbaar is en deze unit op geen enkel wifinetwerk zit, vraagt hij Android om een wifiscan: meteen, twee minuten lang elke 35 seconden, daarna eens per minuut. Zo maakt de unit eerder verbinding met de hotspot van de telefoon. Android staat vier scans in twee minuten toe, en geen op de achtergrond.</string>
+ 
+     <string name="helper_strategy_label">Verbindingsmethode (Helper)</string>
++    <string name="helper_strategy_help">Bepaalt hoe de telefoon en dit apparaat een netwerk delen in de modus Wireless Helper. Gemeenschappelijke WiFi gebruikt een netwerk dat beide al delen. WiFi Direct maakt een privéverbinding. Telefoon-hotspot maakt verbinding met de hotspot van de telefoon. Headunit-hotspot maakt dit apparaat het toegangspunt. Wijzig dit als de telefoon dit apparaat niet vindt.</string>
+     <string-array name="helper_strategies">
+         <item>Gemeenschappelijke WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 3ec176f..1916f05 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -789,6 +789,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Gdy ekran główny jest widoczny, a ta jednostka nie jest w żadnej sieci WiFi, prosi Androida o skanowanie WiFi: od razu, co 35 sekund przez dwie minuty, potem raz na minutę. Dzięki temu jednostka szybciej łączy się z hotspotem telefonu. Android pozwala na cztery skanowania w dwie minuty i żadnego w tle.</string>
+ 
+     <string name="helper_strategy_label">Metoda połączenia (Helper)</string>
++    <string name="helper_strategy_help">Wybiera, jak telefon i ta stacja dzielą sieć w trybie Wireless Helper. Wspólne Wi-Fi używa sieci, w której są już oba urządzenia. Wi-Fi Direct tworzy prywatne łącze. Hotspot telefonu łączy z hotspotem telefonu. Hotspot stacji czyni tę stację punktem dostępu. Zmień go, gdy telefon nie znajduje tej stacji.</string>
+     <string-array name="helper_strategies">
+         <item>Wspólne WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index ab4c77a..bde0df0 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -823,6 +823,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Enquanto a tela inicial é exibida e esta unidade não está em nenhuma rede WiFi, ela pede ao Android uma busca de WiFi: na hora, a cada 35 segundos por dois minutos e depois uma vez por minuto. Assim a unidade entra antes no hotspot do celular. O Android permite quatro buscas em dois minutos e nenhuma em segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Método de conexão (Helper)</string>
++    <string name="helper_strategy_help">Define como o celular e esta unidade compartilham uma rede no modo Wireless Helper. WiFi Comum usa uma rede que os dois já compartilham. WiFi Direct cria um link privado. Roteador do celular entra no hotspot do celular. Roteador da multimídia faz desta unidade o ponto de acesso. Mude se o celular não encontrar esta unidade.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comum (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-pt-rPT/strings.xml b/app/src/main/res/values-pt-rPT/strings.xml
+index a3c5000..d2fa8cc 100644
+--- a/app/src/main/res/values-pt-rPT/strings.xml
++++ b/app/src/main/res/values-pt-rPT/strings.xml
+@@ -1410,6 +1410,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Enquanto o ecrã inicial é mostrado e esta unidade não está em nenhuma rede Wi-Fi, pede ao Android uma pesquisa de Wi-Fi: de imediato, a cada 35 segundos durante dois minutos e depois uma vez por minuto. Assim a unidade liga-se mais cedo à zona Wi-Fi do telemóvel. O Android permite quatro pesquisas em dois minutos e nenhuma em segundo plano.</string>
+ 
+     <string name="helper_strategy_label">Estratégia de ligação Helper</string>
++    <string name="helper_strategy_help">Define como o telemóvel e esta unidade partilham uma rede no modo Wireless Helper. Wi-Fi comum usa uma rede que ambos já partilham. WiFi Direct cria uma ligação privada. Hotspot do telemóvel entra no hotspot do telemóvel. Hotspot da unidade faz desta unidade o ponto de acesso. Altere se o telemóvel não encontrar esta unidade.</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi comum (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-ro/strings.xml b/app/src/main/res/values-ro/strings.xml
+index 98a879f..015215b 100644
+--- a/app/src/main/res/values-ro/strings.xml
++++ b/app/src/main/res/values-ro/strings.xml
+@@ -789,6 +789,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Cât timp ecranul principal este afișat și această unitate nu este în nicio rețea WiFi, cere Android o căutare WiFi: imediat, la fiecare 35 de secunde timp de două minute, apoi o dată pe minut. Astfel unitatea se conectează mai devreme la hotspotul telefonului. Android permite patru căutări în două minute și niciuna în fundal.</string>
+ 
+     <string name="helper_strategy_label">Metoda de conectare Helper</string>
++    <string name="helper_strategy_help">Alege cum împart telefonul și această unitate o rețea în modul Wireless Helper. WiFi Comun folosește o rețea pe care ambele o au deja. WiFi Direct creează o legătură privată. Hotspot telefon se alătură hotspotului telefonului. Hotspot unitate face din această unitate punctul de acces. Schimbă-l dacă telefonul nu găsește această unitate.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi Comun (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index c3f2088..8db5cda 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -847,6 +847,7 @@ Open Headunit предоставляется «как есть» без каки
+     <string name="headunit_server_auto_wifi_scan_help">Пока открыт главный экран и устройство не подключено ни к одной сети Wi‑Fi, оно просит Android выполнить поиск Wi‑Fi: сразу, каждые 35 секунд в течение двух минут, затем раз в минуту. Так устройство раньше подключается к точке доступа телефона. Android разрешает четыре поиска за две минуты и ни одного в фоне.</string>
+ 
+     <string name="helper_strategy_label">Метод подключения (Helper)</string>
++    <string name="helper_strategy_help">Выбирает, как телефон и это устройство делят сеть в режиме Wireless Helper. «Общий Wi-Fi» использует сеть, в которой уже находятся оба. Wi-Fi Direct создаёт частное соединение. «Точка доступа телефона» подключается к точке доступа телефона. «Точка доступа головного устройства» делает это устройство точкой доступа. Смените способ, если телефон не находит это устройство.</string>
+     <string-array name="helper_strategies">
+         <item>Общий Wi‑Fi (NSD)</item>
+         <item>Wi‑Fi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 0a3326d..997fac3 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1410,6 +1410,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">ขณะที่หน้าหลักแสดงอยู่และเครื่องนี้ไม่ได้อยู่บนเครือข่าย Wi-Fi ใด เครื่องจะขอให้ Android สแกน Wi-Fi: ทันที ทุก 35 วินาทีเป็นเวลาสองนาที จากนั้นนาทีละครั้ง เครื่องจึงเชื่อมต่อกับฮอตสปอตของโทรศัพท์ได้เร็วขึ้น Android อนุญาตให้สแกนสี่ครั้งในสองนาที และไม่อนุญาตในเบื้องหลัง</string>
+ 
+     <string name="helper_strategy_label">วิธีเชื่อมต่อของ Helper</string>
++    <string name="helper_strategy_help">เลือกวิธีที่โทรศัพท์และเครื่องนี้ใช้เครือข่ายร่วมกันในโหมด Wireless Helper Wi-Fi ทั่วไปใช้เครือข่ายที่ทั้งสองเครื่องอยู่แล้ว WiFi Direct สร้างการเชื่อมต่อส่วนตัว ฮอตสปอตโทรศัพท์เข้าร่วมฮอตสปอตของโทรศัพท์ ฮอตสปอตเฮดยูนิตทำให้เครื่องนี้เป็นจุดเชื่อมต่อ เปลี่ยนเมื่อโทรศัพท์หาเครื่องนี้ไม่พบ</string>
+     <string-array name="helper_strategies">
+         <item>Wi-Fi ทั่วไป (NSD)</item>
+         <item>Wi-Fi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index e691f4b..32f113e 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -791,6 +791,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Ana ekran açıkken ve bu ünite hiçbir WiFi ağına bağlı değilken Android’den WiFi taraması ister: hemen, iki dakika boyunca 35 saniyede bir, sonra dakikada bir. Böylece ünite telefonun erişim noktasına daha erken bağlanır. Android iki dakikada dört taramaya izin verir, arka planda hiç izin vermez.</string>
+ 
+     <string name="helper_strategy_label">Yardımcı Bağlantı Stratejisi</string>
++    <string name="helper_strategy_help">Kablosuz Yardımcı modunda telefonun ve bu ünitenin bir ağı nasıl paylaşacağını seçer. Ortak Wifi, ikisinin de zaten paylaştığı bir ağı kullanır. WiFi Direct özel bir bağlantı kurar. Telefon Erişim Noktası, telefonun hotspot\'una katılır. Multimedya Sistemi Erişim Noktası, bu üniteyi erişim noktası yapar. Telefon bu üniteyi bulamıyorsa değiştirin.</string>
+     <string-array name="helper_strategies">
+         <item>Ortak Wifi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-uk/strings.xml b/app/src/main/res/values-uk/strings.xml
+index 8a9d933..3941fd4 100644
+--- a/app/src/main/res/values-uk/strings.xml
++++ b/app/src/main/res/values-uk/strings.xml
+@@ -817,6 +817,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Поки відкрито головний екран і пристрій не підключено до жодної мережі Wi-Fi, він просить Android виконати пошук Wi-Fi: одразу, кожні 35 секунд протягом двох хвилин, потім раз на хвилину. Так пристрій раніше підключається до точки доступу телефона. Android дозволяє чотири пошуки за дві хвилини і жодного у фоні.</string>
+ 
+     <string name="helper_strategy_label">Метод підключення (Helper)</string>
++    <string name="helper_strategy_help">Обирає, як телефон і цей пристрій ділять мережу в режимі Wireless Helper. «Спільний Wi-Fi» використовує мережу, у якій уже є обидва. Wi-Fi Direct створює приватне з\'єднання. «Точка доступу телефона» приєднується до точки доступу телефона. «Точка доступу магнітоли» робить цей пристрій точкою доступу. Змініть спосіб, якщо телефон не знаходить цей пристрій.</string>
+     <string-array name="helper_strategies">
+         <item>Спільний WiFi (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index df164ec..acf0a1b 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -814,6 +814,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">Khi màn hình chính đang hiện và máy này không ở mạng WiFi nào, máy sẽ nhờ Android quét WiFi: ngay lập tức, mỗi 35 giây trong hai phút, sau đó mỗi phút một lần. Nhờ vậy máy kết nối vào điểm phát của điện thoại sớm hơn. Android cho phép bốn lần quét trong hai phút và không cho phép khi chạy nền.</string>
+ 
+     <string name="helper_strategy_label">Chiến lược kết nối Helper</string>
++    <string name="helper_strategy_help">Chọn cách điện thoại và thiết bị này dùng chung mạng ở chế độ Wireless Helper. WiFi chung dùng mạng mà cả hai đã có. WiFi Direct tạo liên kết riêng. Hotspot điện thoại tham gia điểm phát của điện thoại. Hotspot Headunit biến thiết bị này thành điểm truy cập. Hãy đổi khi điện thoại không tìm thấy thiết bị này.</string>
+     <string-array name="helper_strategies">
+         <item>WiFi chung (NSD)</item>
+         <item>WiFi Direct (P2P)</item>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 7063dfc..095f697 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -788,6 +788,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">主屏幕显示中且本机未连接任何 WLAN 网络时，会请求 Android 扫描 WLAN：立即一次，两分钟内每 35 秒一次，之后每分钟一次。这样本机能更快连上手机热点。Android 允许两分钟内扫描四次，后台不允许扫描。</string>
+ 
+     <string name="helper_strategy_label">助手连接策略</string>
++    <string name="helper_strategy_help">选择在唤醒助手模式下手机与本车机如何共用网络。“普通 Wifi”使用双方已共用的网络。WiFi Direct 建立专用链路。“手机热点”加入手机的热点。“车机热点”将本车机作为接入点。手机找不到本车机时再更改。</string>
+     <string-array name="helper_strategies">
+         <item>普通 Wifi (NSD)</item>
+         <item>WiFi 直连 (P2P)</item>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 45c14d5..01a4d91 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -788,6 +788,7 @@
+     <string name="headunit_server_auto_wifi_scan_help">主畫面顯示中且本機未連上任何 Wi-Fi 網路時，會請 Android 掃描 Wi-Fi：立即一次，兩分鐘內每 35 秒一次，之後每分鐘一次。這樣本機能更快連上手機熱點。Android 允許兩分鐘內掃描四次，背景執行時不允許掃描。</string>
+ 
+     <string name="helper_strategy_label">Helper 連線策略</string>
++    <string name="helper_strategy_help">選擇在 Wireless Helper 模式下手機與本車機如何共用網路。「普通 Wifi」會使用雙方已共用的網路。WiFi Direct 會建立專用連結。「手機熱點」會加入手機的熱點。「車機熱點」會讓本車機成為存取點。手機找不到本車機時再變更。</string>
+     <string-array name="helper_strategies">
+         <item>普通 Wifi (NSD)</item>
+         <item>WiFi 直連 (P2P)</item>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+index fa617c5..a791576 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/automation/AutomationCommandPolicyTest.kt
+@@ -446,7 +446,7 @@ class AutomationCommandPolicyTest {
+     @Test
+     fun `every command the manifest advertises is one the policy answers`() {
+         val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+-        val advertised = Regex("""<action android:name="(com\.andrerinas\.openheadunit\.[^"]+)"""")
++        val advertised = Regex("""<action android:name="(dev\.drivehub\.[^"]+)"""")
+             .findAll(manifest.substringAfter("AutomationReceiver").substringBefore("</receiver>"))
+             .map { it.groupValues[1] }
+             .toList()

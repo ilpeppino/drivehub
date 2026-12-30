@@ -4,7 +4,7 @@ Apply patches/0005-remove-play-services.patch after 0004 in the [independent cop
 
 Removed play-services-nearby, manifest overrides, discovery manager, selection dialog, command, service dispatch and restart path. Removed three SDK-specific tests and adjusted policy fixtures. Android's Nearby Devices permission group remains necessary for Bluetooth and Wi-Fi. Legacy socket helpers remain in source without the Google client.
 
-Helper defaults to Common Wi-Fi (NSD). Retired ID 2 falls back to Common Wi-Fi. Existing 0, 1, 3 and 4 retain their meanings. The chooser maps row positions to enum entries. All 26 strategy arrays have four items. Translations of helper help fall back to corrected English. Native AA, manual, server, Wi-Fi Direct and hotspot paths remain candidates. Confirm the working receiver mode before transport testing. Nearby-only setups require a different transport.
+Helper defaults to Common Wi-Fi (NSD). Retired ID 2 falls back to Common Wi-Fi. Existing 0, 1, 3 and 4 retain their meanings. The chooser maps row positions to enum entries. All 26 strategy arrays have four items. Helper help initially fell back to English. Patch 0009a restores 25 translations. Native AA, manual, server, Wi-Fi Direct and hotspot paths remain candidates. Confirm the working receiver mode before transport testing. Nearby-only setups require a different transport.
 
 ## Verification
 
