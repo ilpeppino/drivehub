@@ -1,0 +1,409 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 8d1db78..3f799e2 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -33,6 +33,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+     private val stepDistance = TextView(context)
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
++    private lateinit var sensors: View
+     private var current = Tab.AUTO
+     val showingPanel get() = current != Tab.AUTO
+ 
+@@ -40,6 +41,11 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+ 
+     fun bind(content: TextView) {
+         panel = content
++        sensors = (if (com.andrerinas.openheadunit.BuildConfig.DEBUG) SensorDashboard(context)
++            else TextView(context).apply { text = "Sensor dashboard unavailable"; gravity = Gravity.CENTER })
++            .apply { visibility = View.GONE }
++        (panel.parent as android.widget.FrameLayout).addView(sensors,
++            android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+         orientation = HORIZONTAL
+         layoutDirection = View.LAYOUT_DIRECTION_LTR
+         gravity = Gravity.CENTER_VERTICAL
+@@ -109,7 +115,8 @@ class DriveHubBar(context: Context, attrs: AttributeSet) : LinearLayout(context,
+         }
+         renderContext()
+         panel.text = "Demo\n" + tab.sample
+-        panel.visibility = if (showingPanel) View.VISIBLE else View.GONE
++        panel.visibility = if (showingPanel && tab != Tab.SENSORS) View.VISIBLE else View.GONE
++        sensors.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
+     }
+ 
+     fun updateContent(content: NightOverlayState.Content) {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+new file mode 100644
+index 0000000..3823742
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SensorDashboard.kt
+@@ -0,0 +1,287 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.graphics.*
++import android.graphics.drawable.GradientDrawable
++import android.view.Gravity
++import android.view.View
++import android.widget.*
++import androidx.appcompat.app.AlertDialog
++import com.andrerinas.openheadunit.BuildConfig
++import kotlin.math.*
++
++/** Visual-only dashboard. No permissions, listeners, timers, storage or receiver ownership. */
++class SensorDashboard(context: Context) : LinearLayout(context) {
++    private var page = 0
++    private var scenario = 1
++    private var night = true
++    private val canvasView = Instruments(context)
++    private val heading = TextView(context)
++    private val tabs = mutableListOf<TextView>()
++    private val controls = LinearLayout(context)
++    private val body = LinearLayout(context)
++    private val footer = TextView(context)
++    private var sample = TelemetrySimulation.sample(scenario)
++    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
++    private val ink get() = if (night) 0xffedf4fa.toInt() else 0xff152e3b.toInt()
++    private val muted get() = if (night) 0xff95a8b7.toInt() else 0xff4b6575.toInt()
++    private val ground get() = if (night) 0xff10161c.toInt() else 0xffe6edf2.toInt()
++    private val card get() = if (night) 0xff18232c.toInt() else Color.WHITE
++
++    init {
++        orientation = VERTICAL
++        setPadding(dp(20), dp(12), dp(20), dp(12))
++        isClickable = true
++        val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
++        heading.text = "TELEMETRY"
++        heading.textSize = 18f
++        heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
++        top.addView(heading, LayoutParams(0, dp(44), 1f))
++        listOf("Drive", "Trip", "System").forEachIndexed { index, title ->
++            val t = TextView(context).apply {
++                text = title; textSize = 16f; gravity = Gravity.CENTER
++                setOnClickListener { page = index; render() }
++                contentDescription = "$title dashboard"
++            }
++            tabs.add(t)
++            top.addView(t, LayoutParams(dp(88), dp(44)))
++        }
++        addView(top)
++        controls.gravity = Gravity.CENTER_VERTICAL
++        val fixture = Button(context).apply {
++            text = "Simulated · scenario"
++            setOnClickListener {
++                AlertDialog.Builder(context).setTitle("Simulated telemetry")
++                    .setSingleChoiceItems(TelemetrySimulation.names.toTypedArray(), scenario) { d, selected ->
++                        scenario = selected
++                        sample = TelemetrySimulation.sample(selected)
++                        if (selected == 14) night = true
++                        render(); d.dismiss()
++                    }.show()
++            }
++        }
++        if (BuildConfig.DEBUG) controls.addView(fixture, LayoutParams(0, dp(48), 1f))
++        val appearance = Button(context).apply {
++            text = "Day / Night"
++            contentDescription = "Toggle dashboard day and night appearance"
++            setOnClickListener { night = !night; render() }
++        }
++        controls.addView(appearance, LayoutParams(dp(150), dp(48)))
++        addView(controls)
++        body.orientation = VERTICAL
++        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
++        footer.textSize = 13f
++        addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, dp(28)))
++        render()
++    }
++
++    private fun render() {
++        setBackgroundColor(ground)
++        heading.setTextColor(ink)
++        tabs.forEachIndexed { index, t ->
++            t.setTextColor(if (index == page) ink else muted)
++            t.background = GradientDrawable().apply {
++                cornerRadius = dp(8).toFloat()
++                setColor(if (index == page) card else Color.TRANSPARENT)
++            }
++        }
++        footer.setTextColor(muted)
++        footer.text = "SIMULATED  ·  ${sample.scenario}     •     " +
++            (if (sample.phone) "Phone connected" else "Phone disconnected") +
++            "     •     Battery ${sample.battery}%"
++        body.removeAllViews()
++        if (page == 0) {
++            (canvasView.parent as? android.view.ViewGroup)?.removeView(canvasView)
++            body.addView(canvasView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
++            canvasView.invalidate()
++        } else {
++            val scroll = ScrollView(context)
++            val rows = LinearLayout(context).apply { orientation = VERTICAL }
++            scroll.addView(rows)
++            body.addView(scroll)
++            if (page == 1) trip(rows) else system(rows)
++        }
++    }
++
++    private fun section(parent: LinearLayout, title: String, entries: List<Pair<String, String>>) {
++        val box = LinearLayout(context).apply {
++            orientation = VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12))
++            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(12).toFloat() }
++        }
++        parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
++            topMargin = dp(10)
++        })
++        box.addView(TextView(context).apply {
++            text = title; textSize = 17f; setTextColor(ink)
++            setPadding(0, 0, 0, dp(8))
++            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
++        })
++        entries.forEach { (label, value) ->
++            val row = LinearLayout(context)
++            row.addView(TextView(context).apply { text = label; textSize = 15f; setTextColor(muted) },
++                LayoutParams(0, dp(32), 1f))
++            row.addView(TextView(context).apply {
++                text = value; textSize = 16f; setTextColor(ink); gravity = Gravity.RIGHT
++            }, LayoutParams(0, dp(32), 1f))
++            box.addView(row)
++        }
++    }
++
++    private fun trip(rows: LinearLayout) {
++        section(rows, "Trip A · Current journey", listOf(
++            "Started" to "Today · 14:05", "Elapsed / moving / stationary" to "32:00 / 28:00 / 04:00",
++            "Distance" to "24.8 km", "Average / moving average" to "46.5 / 53.1 km/h",
++            "Maximum valid speed" to "92 km/h", "Elevation gain / loss" to "+38 / −26 m"))
++        val actions = LinearLayout(context)
++        listOf("Start", "Stop", "Reset").forEach { label ->
++            actions.addView(Button(context).apply {
++                text = label
++                setOnClickListener { Toast.makeText(context, "Visual preview · no trip is recorded", Toast.LENGTH_SHORT).show() }
++            }, LayoutParams(0, dp(48), 1f))
++        }
++        rows.addView(actions)
++        section(rows, "Trip B · Since manual reset", listOf("Distance" to "312.6 km", "Elapsed" to "07:18:00"))
++        section(rows, "DriveHub odometer", listOf("App distance only" to "1,248.3 km",
++            "Vehicle odometer" to "Unavailable", "Automatic detection" to "Preview · configurable in a later phase",
++            "Route coordinate history" to "Disabled", "Saving / CSV / recovery" to "Preview only"))
++        section(rows, "Previous trips · Simulated", listOf("Yesterday · 17:20" to "18.6 km · 26 min",
++            "Yesterday · 08:15" to "21.4 km · 31 min"))
++    }
++
++    private fun system(rows: LinearLayout) {
++        section(rows, "GNSS · Simulated", listOf(
++            "Fix / last update" to (if (sample.stale) "Stale · 18 seconds" else "3D fix · 0.4 seconds"),
++            "Horizontal / vertical accuracy" to "${sample.accuracy} / 8 m",
++            "Speed / bearing accuracy" to "0.3 m/s / 6°",
++            "Satellites visible / used" to "19 / 12"))
++        section(rows, "Connection · Simulated", listOf(
++            "Phone" to if (sample.phone) "Connected" else "Disconnected",
++            "Bluetooth / Wi-Fi" to if (sample.phone) "Connected / connected" else "Unavailable / disconnected",
++            "Mode / transport" to "Native / Wi-Fi Direct", "Band / signal" to "5 GHz / −52 dBm",
++            "Duration / reconnections" to "00:28:14 / 0"))
++        section(rows, "Projection · Simulated", listOf(
++            "Session" to if (sample.projection) "Active · 00:28:14" else "Inactive",
++            "Configured resolution / limit" to "1440p / 30 FPS",
++            "Negotiated dimensions" to "Unavailable in this preview",
++            "Measured FPS / dropped frames" to "Unavailable / unavailable",
++            "Codec / decoder" to "H.264 / hardware · example"))
++        section(rows, "Tablet · Simulated", listOf(
++            "Battery / charging" to "${sample.battery}% / ${if (sample.charging) "USB charging" else "Not charging"}",
++            "Battery temperature / thermal state" to "26.4 °C / normal",
++            "Available memory / process PSS" to "1.2 GB / 132 MB",
++            "Application" to "DriveHub 4.2.3 · 0.0.11A preview",
++            "Motion sensors" to if (sample.motion) "Available · simulated" else "Unavailable",
++            "Ambient light / barometer" to "Example only / unavailable"))
++    }
++
++    private inner class Instruments(context: Context) : View(context) {
++        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
++        private val accent get() = if (night) 0xff66d4e5.toInt() else 0xff007b91.toInt()
++        private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int = ink, center: Boolean = false) {
++            paint.apply { this.color = color; textSize = size; style = Paint.Style.FILL
++                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
++                textAlign = if (center) Paint.Align.CENTER else Paint.Align.LEFT }
++            c.drawText(value, x, y, paint)
++        }
++        private fun line(c: Canvas, x: Float, y: Float, xx: Float, yy: Float, color: Int = muted) {
++            paint.apply { this.color = color; strokeWidth = 1.5f; style = Paint.Style.STROKE }
++            c.drawLine(x, y, xx, yy, paint)
++        }
++        private fun card(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
++            paint.apply { color = card; style = Paint.Style.FILL }
++            c.drawRoundRect(RectF(x, y, x + w, y + h), 12f, 12f, paint)
++        }
++        override fun onDraw(canvas: Canvas) {
++            super.onDraw(canvas)
++            val w = 1200f
++            val h = height * w / width.coerceAtLeast(1)
++            canvas.save()
++            canvas.scale(width / w, width / w)
++            val gap = 12f
++            val cw = (w - gap * 2) / 3
++            val primary = h * .49f
++            val secondary = h * .17f
++            for (i in 0..2) card(canvas, i * (cw + gap), 12f, cw, primary - 18)
++            val cx = cw / 2
++            val cy = primary * .53f
++            val radius = min(cw * .32f, primary * .29f)
++            text(canvas, "GPS SPEED", cx, 43f, 16f, muted, true)
++            paint.apply { color = muted; style = Paint.Style.STROKE; strokeWidth = 7f }
++            canvas.drawArc(RectF(cx-radius, cy-radius, cx+radius, cy+radius), 145f, 250f, false, paint)
++            if (sample.speed != null) {
++                paint.color = accent
++                canvas.drawArc(RectF(cx-radius, cy-radius, cx+radius, cy+radius),145f,250f * sample.speed!!/140, false,paint)
++            }
++            text(canvas, sample.speed?.toString() ?: "—", cx, cy + 18, 68f, ink, true)
++            text(canvas, "km/h", cx, cy + 48, 18f, muted, true)
++            text(canvas, if (sample.stale) "GPS STALE · 18 s" else "GPS FIX · ${sample.accuracy}",
++                cx, primary - 24, 15f, muted, true)
++            val bx = cx + cw + gap
++            text(canvas, "COURSE", bx, 43f, 16f, muted, true)
++            paint.apply { color = muted; style = Paint.Style.STROKE; strokeWidth = 1.5f }
++            canvas.drawCircle(bx,cy,radius,paint)
++            text(canvas,"N",bx,cy-radius-8,14f,accent,true)
++            text(canvas,"W",bx-radius+14,cy+5,13f,muted,true)
++            text(canvas,"E",bx+radius-14,cy+5,13f,muted,true)
++            text(canvas,if (sample.course == null) "—" else "NW",bx,cy+7,43f,ink,true)
++            text(canvas,sample.course?.let { "$it°" } ?: "Course unavailable",bx,cy+38,18f,muted,true)
++            text(canvas,"GNSS direction of travel",bx,primary-24,15f,muted,true)
++            val gx = bx + cw + gap
++            text(canvas,"G-FORCE",gx,43f,16f,muted,true)
++            for (ring in 1..3) {
++                paint.apply { color = muted; style = Paint.Style.STROKE; strokeWidth = 1f; alpha = 90 }
++                canvas.drawCircle(gx,cy,radius*ring/3,paint)
++            }
++            paint.alpha=255
++            line(canvas,gx-radius,cy,gx+radius,cy)
++            line(canvas,gx,cy-radius,gx,cy+radius)
++            text(canvas,"ACCEL",gx,cy-radius-8,11f,muted,true)
++            text(canvas,"BRAKE",gx,cy+radius+18,11f,muted,true)
++            text(canvas,"L",gx-radius-10,cy+4,12f,muted,true)
++            text(canvas,"R",gx+radius+10,cy+4,12f,muted,true)
++            if (sample.motion) {
++                for (i in 0..7) {
++                    paint.apply { color=accent; alpha=35+i*25; style=Paint.Style.FILL }
++                    canvas.drawCircle(gx+sample.lateral*radius*2*i/7,cy-sample.longitudinal*radius*2*i/7,3f+i*.4f,paint)
++                }
++                paint.alpha=255
++            }
++            text(canvas,if (sample.motion) "%.2f g".format(java.util.Locale.US,hypot(sample.lateral,sample.longitudinal)) else "Unavailable",
++                gx,primary-24,18f,accent,true)
++            val labels = listOf("TRIP DISTANCE","ELAPSED","AVERAGE SPEED","ALTITUDE")
++            val values = listOf("24.8 km","00:32:00","46.5 km/h",if(sample.stale) "—" else "12 m")
++            val sw=(w-gap*3)/4
++            for(i in 0..3) {
++                card(canvas,i*(sw+gap),primary,sw,secondary-12)
++                text(canvas,labels[i],i*(sw+gap)+18,primary+29,13f,muted)
++                text(canvas,values[i],i*(sw+gap)+18,primary+65,29f)
++            }
++            val top=primary+secondary
++            card(canvas,0f,top,w,h-top-5)
++            val samples=TelemetrySimulation.history(scenario)
++            text(canvas,"SPEED HISTORY · LAST 5 MIN",18f,top+28,14f,muted)
++            text(canvas,"Peak  ${samples.filterNotNull().maxOrNull()?.roundToInt()} km/h",w-180,top+28,14f,accent)
++            val left=55f; val right=w-25; val bottom=h-35; val chartTop=top+48
++            for (tick in listOf(0,60,120)) {
++                val yy=bottom-(bottom-chartTop)*tick/120
++                line(canvas,left,yy,right,yy,if(night) 0xff30404b.toInt() else 0xffd5e0e7.toInt())
++                text(canvas,"$tick",15f,yy+4,12f,muted)
++            }
++            val path=Path()
++            var drawing=false
++            samples.forEachIndexed { i,v ->
++                if(v==null) drawing=false else {
++                    val x=left+(right-left)*i/60; val y=bottom-(bottom-chartTop)*v/120
++                    if(drawing) path.lineTo(x,y) else path.moveTo(x,y)
++                    drawing=true
++                }
++            }
++            paint.apply { color=accent; strokeWidth=2.5f; style=Paint.Style.STROKE }
++            canvas.drawPath(path,paint)
++            text(canvas,"−5 min",left,h-12,12f,muted)
++            text(canvas,"−2.5 min",(left+right)/2,h-12,12f,muted,true)
++            text(canvas,"Now",right-25,h-12,12f,muted)
++            canvas.restore()
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/SimulatedTelemetry.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/SimulatedTelemetry.kt
+new file mode 100644
+index 0000000..18f2ae5
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/SimulatedTelemetry.kt
+@@ -0,0 +1,42 @@
++package com.andrerinas.openheadunit.aap
++
++/** Deterministic fixtures. Never used as fallback for real sensor measurements. */
++internal data class SimulatedTelemetry(
++    val scenario: String, val speed: Int?, val course: Int?, val accuracy: String,
++    val lateral: Float, val longitudinal: Float, val motion: Boolean = true,
++    val battery: Int = 93, val charging: Boolean = true,
++    val phone: Boolean = true, val projection: Boolean = true,
++    val stale: Boolean = false, val night: Boolean = false
++)
++
++internal object TelemetrySimulation {
++    val names = listOf("Stationary", "Urban driving", "Motorway", "Acceleration", "Braking",
++        "Left corner", "Right corner", "GPS loss", "Poor accuracy", "Motion unavailable",
++        "Phone disconnected", "Projection inactive", "Low battery", "Charging interrupted", "Day to night")
++    fun sample(index: Int): SimulatedTelemetry {
++        val base = SimulatedTelemetry(names[index], 78, 315, "4 m", .08f, .04f)
++        return when (index) {
++            0 -> base.copy(speed = 0, course = null, lateral = 0f, longitudinal = 0f)
++            1 -> base.copy(speed = 42)
++            2 -> base.copy(speed = 104)
++            3 -> base.copy(longitudinal = .22f)
++            4 -> base.copy(longitudinal = -.28f)
++            5 -> base.copy(lateral = -.21f)
++            6 -> base.copy(lateral = .21f)
++            7 -> base.copy(speed = null, course = null, accuracy = "Last fix 18 s ago", stale = true)
++            8 -> base.copy(speed = null, course = null, accuracy = "65 m · unreliable")
++            9 -> base.copy(motion = false)
++            10 -> base.copy(phone = false, projection = false)
++            11 -> base.copy(projection = false)
++            12 -> base.copy(battery = 12, charging = false)
++            13 -> base.copy(charging = false)
++            14 -> base.copy(night = true)
++            else -> base
++        }
++    }
++    fun history(index: Int): List<Float?> = List(61) { i ->
++        if (index == 7 && i in 37..43) null
++        else if (index == 0) 0f
++        else (36 + 23 * kotlin.math.sin(i * .15) + 13 * kotlin.math.sin(i * .43)).toFloat().coerceAtLeast(0f)
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/TelemetrySimulationTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/TelemetrySimulationTest.kt
+new file mode 100644
+index 0000000..b69d607
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/TelemetrySimulationTest.kt
+@@ -0,0 +1,28 @@
++package com.andrerinas.openheadunit.aap
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class TelemetrySimulationTest {
++    @Test fun missingFixNeverBecomesZeroAndHistoryKeepsItsGap() {
++        val lost = TelemetrySimulation.sample(7)
++        assertNull(lost.speed)
++        assertNull(lost.course)
++        assertTrue(lost.stale)
++        assertTrue(TelemetrySimulation.history(7).any { it == null })
++        assertEquals(0, TelemetrySimulation.sample(0).speed)
++        assertNull(TelemetrySimulation.sample(0).course)
++    }
++    @Test fun fixturesAreDeterministicAndBounded() {
++        TelemetrySimulation.names.indices.forEach {
++            assertEquals(TelemetrySimulation.sample(it), TelemetrySimulation.sample(it))
++            assertEquals(61, TelemetrySimulation.history(it).size)
++        }
++        assertFalse(TelemetrySimulation.sample(9).motion)
++        assertFalse(TelemetrySimulation.sample(10).phone)
++        assertFalse(TelemetrySimulation.sample(11).projection)
++        assertTrue(TelemetrySimulation.sample(12).battery < 20)
++        assertFalse(TelemetrySimulation.sample(13).charging)
++        assertTrue(TelemetrySimulation.sample(14).night)
++    }
++}

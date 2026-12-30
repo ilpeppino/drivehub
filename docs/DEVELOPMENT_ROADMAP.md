@@ -13,3 +13,7 @@
 9. Subsequent independent gates cover media, sensors, optional phone control and parked audio in turn. Video remains blocked pending safety evidence.
 
 Commit and tag each accepted result with its test evidence.
+
+0.0.10 accepted by owner. Disconnect/missing-artist checks deferred. v0.0.10 protects ef53001.
+
+0.0.11A — [simulated dashboard visual candidate](SENSOR_DASHBOARD.md). No functional subphase authorized before visual acceptance.
