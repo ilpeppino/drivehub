@@ -21,3 +21,5 @@ Commit and tag each accepted result with its test evidence.
 0.0.11A visually accepted by owner. Six screenshots and installed APK identify the visual baseline. G-force label overlap remains open. 11B awaits explicit approval.
 
 0.0.11B — native GPS candidate built, physical validation pending. See NATIVE_GPS.md. 11C remains gated.
+
+0.0.11B core GPS checks accepted by owner. Remaining validation gaps in NATIVE_GPS.md. 11C trip computer awaits approval.
