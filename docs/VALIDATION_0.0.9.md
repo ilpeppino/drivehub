@@ -83,6 +83,9 @@ The owner confirmed a stationary setup. ADB saw one authorized tablet. Tests ope
 
 ## 7. Wireless comparison
 
+[Mode-by-mode investigation and fallback procedure](WIRELESS_INVESTIGATION.md)
+
+
 Owner phone version 18.2.664664-release. Phone absent from ADB. The tablet reported mode 1 (AUTO). Keep that mode and phone hotspot as fallback. No pairings or network experiments performed. Evidence comes from the pinned receiver's README, WifiLauncherAuto, DiscoveryModePolicy, NetworkDiscovery, WifiLauncherNative, NativeStrategy, NativeAaHandshakeManager and WifiLauncherHelper. [Google server instructions](https://developer.android.com/training/cars/testing/dhu) describe manual server activation. [Wireless pairing prerequisites](https://support.google.com/androidauto/answer/6348029?hl=en) describe compatible wireless receivers. Neither establishes remote server control for DriveHub.
 
 |Mode|Network|Detection|Projection start|Developer server|Recovery and status|
