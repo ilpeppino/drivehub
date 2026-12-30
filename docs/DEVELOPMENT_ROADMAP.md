@@ -17,3 +17,5 @@ Commit and tag each accepted result with its test evidence.
 0.0.10 accepted by owner. Disconnect/missing-artist checks deferred. v0.0.10 protects ef53001.
 
 0.0.11A — [simulated dashboard visual candidate](SENSOR_DASHBOARD.md). No functional subphase authorized before visual acceptance.
+
+0.0.11A visually accepted by owner. Six screenshots and installed APK identify the visual baseline. G-force label overlap remains open. 11B awaits explicit approval.

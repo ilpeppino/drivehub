@@ -31,3 +31,7 @@ Candidate githubDebug assembly PASS in 17 s. Thirteen focused tests passed (2 si
 ## Physical capture session
 
 Installed 0.0.11A in place after baseline checksum verification. Captured six screenshots under graphics/review/0.0.11A, Drive, Trip and System in day and night. Native mode 3, resolutionId 3, fps-limit 30 and Audio Sink false confirmed before installation. Selector navigation and manual theme switching worked during capture. Drive G-force value overlaps BRAKE label, a confirmed visual defect pending correction. Scrolling content and standalone access still need review. The dashboard was left on Drive in day appearance. No visual acceptance claimed.
+
+## Visual acceptance
+
+Owner accepted the visual prototype with “looks good”. Approved visual reference is the installed APK SHA256 0fb3cc75acb02aa3ae633a340929df419ef0f1c0fab9d22acb911910b49a6465, application 4.2.3 code 134, patch 0011a and six screenshots captured in commit 674b6a9. Preserve layout, palettes, typography and proportions during functional integration. The reported G-force/BRAKE overlap remains an open defect. Acceptance does not establish sensor accuracy, projection latency or extended performance. No permission to start 11B inferred.
