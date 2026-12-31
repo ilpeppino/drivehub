@@ -1,0 +1,43 @@
+diff --git a/phone/build.gradle.kts b/phone/build.gradle.kts
+new file mode 100644
+index 0000000..30c03f4
+--- /dev/null
++++ b/phone/build.gradle.kts
+@@ -0,0 +1,24 @@
++plugins {
++    id("com.android.application")
++    id("org.jetbrains.kotlin.android")
++}
++
++android {
++    namespace = "dev.drivehub.phone"
++    compileSdk = 36
++    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
++    defaultConfig {
++        applicationId = "dev.drivehub.phone"
++        minSdk = 31
++        targetSdk = 36
++        versionCode = 12
++        versionName = "0.0.12"
++    }
++}
++
++dependencies {
++    implementation("androidx.media3:media3-session:1.8.0")
++    implementation("androidx.media3:media3-exoplayer:1.8.0")
++    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
++    implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
++}
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index f94bd12..4de87cd 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -1,7 +1,7 @@
+ import org.gradle.kotlin.dsl.maven
+ import org.gradle.kotlin.dsl.repositories
+ 
+-include(":app", ":contract")
++include(":app", ":contract", ":phone")
+ 
+ 
+ rootProject.name = "open-headunit"

@@ -1,0 +1,606 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index fe04e48..ea2b092 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -96,8 +96,8 @@ android {
+         applicationId = "dev.drivehub"
+         minSdk = 16
+         targetSdk = 36
+-        versionCode = 134
+-        versionName = "4.2.3"
++        versionCode = 135
++        versionName = "0.0.12"
+         setProperty("archivesBaseName", "${applicationId}_${versionName}")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         multiDexEnabled = true
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 8f9724c..8115970 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -21,7 +21,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         AUTO(R.drawable.ic_sym_navigation, "Android Auto", ""),
+         VLC(R.drawable.ic_play, "VLC on phone", "VLC  ·  Midnight Drive"),
+         VIDEO(R.drawable.ic_sym_videocam, "YouTube unavailable", ""),
+-        RADIO(R.drawable.ic_sym_wifi, "Internet radio on phone", "Radio  ·  Jazz FM"),
++        RADIO(R.drawable.ic_drive_radio, "Internet radio on phone", ""),
+         SENSORS(R.drawable.ic_graphic_eq, "Tablet sensors", "72 km/h    ·    18.4 km    ·    42 m")
+     }
+ 
+@@ -34,6 +34,17 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
+     private lateinit var sensors: View
++    private lateinit var radio: RadioPanel
++    private val controls = LinearLayout(context)
++    private val control = RadioControl(context) {
++        if (current == Tab.RADIO) radio.render()
++        renderContext()
++    }
++
++    override fun onDetachedFromWindow() {
++        control.dispose()
++        super.onDetachedFromWindow()
++    }
+     var onProjectionRequested: (() -> Unit)? = null
+     fun showSensors() { select(Tab.SENSORS) }
+     private var current = Tab.AUTO
+@@ -46,6 +57,9 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         sensors = SensorDashboard(context).apply { visibility = View.GONE }
+         (panel.parent as android.widget.FrameLayout).addView(sensors,
+             android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
++        radio = RadioPanel(context,control).apply { visibility = View.GONE }
++        (panel.parent as android.widget.FrameLayout).addView(radio,
++            android.widget.FrameLayout.LayoutParams(-1,-1))
+         orientation = HORIZONTAL
+         layoutDirection = View.LAYOUT_DIRECTION_LTR
+         gravity = Gravity.CENTER_VERTICAL
+@@ -92,6 +106,18 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+             addView(contextLine, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+         }
+         addView(guidanceRow, LayoutParams(0, dp(48), 1f))
++        listOf("◀|", "Stop", "|▶").forEachIndexed { index, title ->
++            controls.addView(TextView(context).apply {
++                text = title
++                contentDescription = listOf("Previous favorite","Stop radio","Next favorite")[index]
++                setTextColor(Color.WHITE)
++                gravity = Gravity.CENTER
++                textSize = 17f
++                setOnClickListener { if(index==1) control.stop() else control.step(index-1) }
++            },LayoutParams(dp(54),dp(48)))
++        }
++        addView(controls)
++        contextLine.setOnClickListener { if(controls.visibility==VISIBLE) select(Tab.RADIO) }
+         select(Tab.AUTO)
+     }
+ 
+@@ -116,7 +142,9 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         }
+         renderContext()
+         panel.text = "Demo\n" + tab.sample
+-        panel.visibility = if (showingPanel && tab != Tab.SENSORS) View.VISIBLE else View.GONE
++        panel.visibility = if (showingPanel && tab != Tab.SENSORS && tab != Tab.RADIO) View.VISIBLE else View.GONE
++        radio.visibility = if(tab==Tab.RADIO) VISIBLE else GONE
++        if(tab==Tab.RADIO) radio.render()
+         sensors.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
+     }
+ 
+@@ -154,7 +182,15 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         thenLabel.visibility = following.visibility
+         if (second == null) following.setImageDrawable(null)
+         else following.setImageResource(maneuverDrawable(second))
++        val onRadio = !showingPanel && control.playing
++        controls.visibility = if(onRadio) VISIBLE else GONE
++        contextLine.isClickable = onRadio
++        contextLine.maxWidth = if(onRadio) dp(384) else Int.MAX_VALUE
++        if(onRadio) {
++            listOf(turn,stepDistance,following,thenLabel).forEach { it.visibility=GONE }
++        }
+         contextLine.text = when {
++            onRadio -> listOf(control.current.field("name"),control.live.field("track")).filter { it.isNotBlank() }.joinToString("  ·  ")
+             !showingPanel && guidance == null -> mediaText.ifBlank { context.getString(R.string.drivehub_no_media) }
+             line.icon == null && line.distance == null && line.text.isBlank() -> context.getString(R.string.drivehub_no_guidance)
+             else -> line.text
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt
+new file mode 100644
+index 0000000..b84ec66
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt
+@@ -0,0 +1,179 @@
++package com.andrerinas.openheadunit.aap
++
++import android.bluetooth.*
++import android.content.*
++import android.os.*
++import org.json.*
++import java.io.*
++import java.util.UUID
++import java.util.concurrent.Executors
++
++internal typealias Station = JSONObject
++
++internal fun Station.field(key:String)=optString(key,"")
++internal val Station.id get()=field("id")
++internal fun JSONArray.stations()=(0 until length()).mapNotNull { optJSONObject(it) }.toMutableList()
++internal fun safeStream(value:String)=runCatching {
++    val uri=java.net.URI(value)
++    uri.scheme=="https" && uri.host!=null && uri.userInfo==null && uri.port in listOf(-1,443) &&
++        value.length<=900 && !value.contains('\\')
++}.getOrDefault(false)
++
++internal class RadioControl(context:Context, val changed:()->Unit) {
++    val prefs=context.getSharedPreferences("radio12",0)
++    private fun read(key:String)=JSONArray(prefs.getString(key,"[]")).stations()
++    val favorites=read("favorites")
++    val recent=read("recent")
++    val custom=read("custom")
++    var selected=JSONObject(prefs.getString("last","{}"))
++    var live=JSONObject()
++    var connection="Phone offline"
++    val connected get()=connection=="Phone connected"
++    val playing get()=connected && live.field("state")=="Playing"
++    val active get()=connected && live.field("state") in listOf("Playing","Connecting","Reconnecting","Buffering","Interrupted")
++    val current get()=live.optJSONObject("station") ?: JSONObject()
++    private val main=Handler(Looper.getMainLooper())
++    private val writer=Executors.newSingleThreadExecutor()
++    @Volatile private var socket:BluetoothSocket?=null
++    private var query=""
++    var results=listOf<Station>()
++    var message=""
++    var more=false
++    var offset=0
++    var field=prefs.getString("filter","name")!!
++    var term=""
++    private var recorded=""
++    private var pending=""
++
++    fun save() {
++        prefs.edit().putString("favorites",JSONArray(favorites).toString())
++            .putString("recent",JSONArray(recent).toString())
++            .putString("custom",JSONArray(custom).toString())
++            .putString("last",selected.toString()).putString("filter",field).apply()
++        changed()
++    }
++
++    fun toggle(s:Station) {
++        if(!favorites.removeAll { it.id==s.id }) favorites.add(s)
++        save()
++    }
++
++    fun step(delta:Int) {
++        if(favorites.isEmpty()) return
++        val index=favorites.indexOfFirst { it.id==(if(active) current else selected).id }
++        play(favorites[if(index<0) (if(delta>0) 0 else favorites.lastIndex)
++            else (index+delta+favorites.size)%favorites.size])
++    }
++
++    fun play(s:Station) {
++        if(!safeStream(s.field("url"))) return
++        selected=s
++        save()
++        if(connected) {
++            pending=s.id
++            send(s)
++        }
++    }
++
++    fun stop() {
++        pending=""
++        send(JSONObject())
++    }
++
++    fun search(page:Int=0) {
++        offset=page
++        query=UUID.randomUUID().toString()
++        results=emptyList()
++        more=false
++        val key="$field:$term:$page"
++        val cached=runCatching { JSONObject(prefs.getString("cache","{}")) }.getOrNull()
++        if(cached?.field("key")==key && System.currentTimeMillis()-cached.optLong("time") in 0..900000L) {
++            results=cached.getJSONArray("rows").stations()
++            more=cached.optBoolean("more")
++            message=if(results.isEmpty()) "No secure results" else "Cached"
++        } else if(connected) {
++            message="Searching…"
++            send(JSONObject().put("query",query).put("field",field).put("term",term).put("offset",page))
++        } else message="Connect phone to search"
++        changed()
++    }
++
++    private fun receive(data:JSONObject) {
++        if(data.has("query")) {
++            if(data.field("query")!=query) return
++            results=data.optJSONArray("rows")?.stations().orEmpty().filter { safeStream(it.field("url")) }
++            more=data.optBoolean("more")
++            message=when {
++                data.optBoolean("failed") -> "Directory unavailable"
++                results.isEmpty() -> "No secure results"
++                else -> ""
++            }
++            if(!data.optBoolean("failed")) {
++                data.put("key","$field:$term:$offset").put("time",System.currentTimeMillis())
++                prefs.edit().putString("cache",data.toString()).apply()
++            }
++        } else {
++            live=data
++            if(current.id==pending && pending.isNotEmpty()) pending=""
++            if(playing && current.id.isNotBlank() && current.id!=recorded) {
++                recorded=current.id
++                selected=current
++                recent.removeAll { it.id==current.id }
++                recent.add(0,current)
++                if(recent.size>24) recent.removeAt(24)
++                save()
++                return
++            }
++            if(!active) recorded=""
++        }
++        changed()
++    }
++
++    private fun send(data:JSONObject) {
++        val peer=socket ?: return
++        val line=data.toString()
++        writer.execute { try { DataOutputStream(peer.outputStream).writeUTF(line) } catch(_:IOException){ peer.close() } }
++    }
++
++    fun connect(device:BluetoothDevice) {
++        closeLink()
++        connection="Connecting phone…"
++        changed()
++        val peer=device.createRfcommSocketToServiceRecord(UUID.fromString("c232364d-1795-486c-8422-bc9f7933ff01"))
++        socket=peer
++        val timeout=Runnable { if(socket===peer && !connected) peer.close() }
++        main.postDelayed(timeout,15000)
++        kotlin.concurrent.thread {
++            try {
++                peer.connect()
++                val input=DataInputStream(peer.inputStream)
++                while(true) {
++                    val data=JSONObject(input.readUTF())
++                    main.post {
++                        if(socket===peer) {
++                            connection="Phone connected"
++                            receive(data)
++                        }
++                    }
++                }
++            } catch(_:Exception) {
++                main.post { if(socket===peer) { closeLink(); changed() } }
++            } finally { peer.close() }
++        }
++    }
++
++    fun closeLink() {
++        socket?.close()
++        socket=null
++        pending=""
++        connection="Phone offline"
++        live=JSONObject()
++        if(message=="Searching…") message="Disconnected"
++    }
++
++    fun dispose() {
++        closeLink()
++        main.removeCallbacksAndMessages(null)
++        writer.shutdownNow()
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt
+new file mode 100644
+index 0000000..b0c5a2e
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt
+@@ -0,0 +1,304 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.*
++import android.bluetooth.*
++import android.content.*
++import android.graphics.*
++import android.graphics.drawable.GradientDrawable
++import android.view.*
++import android.widget.*
++import android.text.TextUtils
++import org.json.JSONObject
++import java.util.UUID
++
++internal class RadioPanel(ctx:Context, val control:RadioControl):LinearLayout(ctx) {
++    private val tabs=listOf("Favorites","Browse","Recent")
++    private var page=0
++    private var night=true
++    private val ink get()=if(night) 0xffedf4fa.toInt() else 0xff152e3b.toInt()
++    private val muted get()=if(night) 0xffa3b9c9.toInt() else 0xff465f71.toInt()
++    private val card get()=if(night) 0xff1a2834.toInt() else Color.WHITE
++    private val ice get()=if(night) 0xff95dafa.toInt() else 0xff006086.toInt()
++    private val accent get()=if(night) 0xff20485c.toInt() else 0xffc7ebfc.toInt()
++    private val list=ScrollView(ctx)
++    private val search=EditText(ctx).apply {
++        isSingleLine=true
++        hint="Search while parked"
++        setText(control.term)
++        imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
++        setOnEditorActionListener { _,_,_ -> removeCallbacks(debounce); control.search(); true }
++        addTextChangedListener(object:android.text.TextWatcher {
++            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
++            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
++            override fun afterTextChanged(s:android.text.Editable?) {
++                control.term=s.toString().trim()
++                removeCallbacks(debounce)
++                postDelayed(debounce,600)
++            }
++        })
++    }
++    private val debounce=Runnable { if(page==1 && isShown) control.search() }
++    private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
++    private fun surface(color:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(14).toFloat() }
++    private fun row(vertical:Boolean=false)=LinearLayout(context).apply {
++        orientation=if(vertical) VERTICAL else HORIZONTAL
++        gravity=Gravity.CENTER_VERTICAL
++    }
++    private fun LinearLayout.cell(v:View,w:Int=0,h:Int=48,weight:Float=if(w==0) 1f else 0f) {
++        addView(v,LayoutParams(if(w<0) w else dp(w),if(h<0) h else dp(h),weight).apply { setMargins(dp(4),dp(3),dp(4),dp(3)) })
++    }
++    private fun label(value:String,size:Int=16,color:Int=ink,center:Boolean=false)=TextView(context).apply {
++        text=value
++        textSize=size.toFloat()
++        setTextColor(color)
++        gravity=Gravity.CENTER_VERTICAL or if(center) Gravity.CENTER_HORIZONTAL else Gravity.START
++        isSingleLine=true
++        ellipsize=TextUtils.TruncateAt.END
++        if(size>=20) setTypeface(null,Typeface.BOLD)
++    }
++    private fun button(value:String,chosen:Boolean=false,action:()->Unit)=label(value,17,if(chosen) ice else ink,true).apply {
++        background=surface(if(chosen) accent else card)
++        isFocusable=true
++        setOnClickListener { action() }
++    }
++    private fun Station.detail()=listOf(field("country"),field("genre")).filter { it.isNotBlank() }.joinToString("  ·  ")
++    private fun mark(s:Station)=label(s.field("name").take(3).uppercase(),21,ice,true).apply {
++        background=surface(accent)
++        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
++    }
++    private fun status()=with(control) {
++        if(!connected) connection else listOf(live.field("state"),live.field("error"),live.field("codec"),
++            live.optInt("rate").takeIf { it>0 }?.let { "Format ${it/1000} kbps" }.orEmpty())
++            .filter { it.isNotBlank() }.joinToString("   ·   ")
++    }
++
++    private val header=row()
++    private val hero=row()
++    private val navigation=row()
++    private val filters=row()
++    private val shortcuts=row()
++    private val footer=row()
++    init {
++        orientation=VERTICAL
++        isClickable=true
++        isFocusable=true
++        setPadding(dp(20),dp(4),dp(20),dp(6))
++        cell(header,-1,48)
++        cell(hero,-1,154)
++        cell(navigation,-1)
++        cell(filters,-1)
++        cell(shortcuts,-1)
++        cell(list,-1,0,1f)
++        cell(footer,-1)
++    }
++
++    fun render()=with(control) {
++        night=context.getSharedPreferences("drivehub-appearance",0).getString("mode","night")!="day"
++        setBackgroundColor(if(night) 0xff10161c.toInt() else 0xffe6edf2.toInt())
++        header.removeAllViews()
++        header.cell(label("DRIVEHUB   /   INTERNET RADIO",15,ice))
++        header.cell(button(connection,connected) { pair() },210)
++        val station=if(active && current.id.isNotBlank()) current else selected
++        hero.removeAllViews()
++        hero.background=surface(card)
++        hero.setPadding(dp(16),0,dp(16),0)
++        hero.cell(mark(station),116,116)
++        hero.cell(row(true).apply {
++            cell(label(if(playing) "●  ON AIR" else live.field("state").uppercase().ifEmpty { "PHONE PLAYBACK" },14,ice),-1,24)
++            cell(label(station.field("name").ifBlank { "Choose a station" },30),-1,44)
++            cell(label(station.detail(),16,muted),-1,24)
++            cell(label(live.field("track"),18),-1,30)
++        },0,-1)
++        hero.cell(row(true).apply {
++            cell(row().apply {
++                cell(button("◀|") { step(-1) }.apply { contentDescription="Previous favorite" },68,66)
++                cell(button(if(active) "Stop" else "▶  Play",true) {
++                    if(active) stop() else if(!connected) pair() else if(selected.id.isEmpty()) open(1) else play(selected)
++                },110,66)
++                cell(button("|▶") { step(1) }.apply { contentDescription="Next favorite" },68,66)
++                cell(button(if(favorites.any { it.id==station.id }) "★" else "☆") {
++                    if(station.id.isNotEmpty()) toggle(station)
++                }.apply { contentDescription="Toggle favorite"; textSize=30f },62,66)
++            },-1,74)
++            cell(label("Playback on phone  ·  Output unknown",14,muted,true),-1,26)
++        },348,124)
++        navigation.removeAllViews()
++        tabs.forEachIndexed { index,title -> navigation.cell(button(title,page==index) { open(index) }) }
++        filters.visibility=if(page==1) VISIBLE else GONE
++        shortcuts.visibility=filters.visibility
++        if(page==1) browse()
++        val stations=when(page) { 0->favorites; 1->results; else->recent }
++        val grid=row(true)
++        val columns=if(resources.configuration.screenWidthDp>=920) 4 else 3
++        stations.chunked(columns).forEach { group ->
++            val line=row()
++            for(i in 0 until columns) {
++                val s=group.getOrNull(i)
++                line.cell(if(s==null) View(context) else tile(s),0,92)
++            }
++            grid.cell(line,-1,100)
++        }
++        if(stations.isEmpty()) grid.cell(label(when(page) {
++            0->"No favorites yet. Browse stations and tap ☆ to save one."
++            1->message.ifEmpty { "Search Radio Browser or choose a shortcut" }
++            else->"Stations appear here after playback starts."
++        },18,muted,true),-1,96)
++        val scroll=list.scrollY
++        list.removeAllViews()
++        list.addView(grid)
++        list.post { list.scrollTo(0,scroll) }
++        footer.removeAllViews()
++        footer.cell(label(status(),15,muted))
++        if(page==1) {
++            if(offset>0) footer.cell(button("Back") { search(offset-16) },90)
++            if(more) footer.cell(button("More") { search(offset+16) },90)
++            footer.cell(button("+ Custom") { edit() },134)
++        }
++        if(page==2) footer.cell(button("Clear recent") { recent.clear(); save() },150)
++        footer.cell(button("Details") { diagnostics() },108)
++    }
++
++    private fun open(index:Int) {
++        page=index
++        list.scrollTo(0,0)
++        if(page!=1) search.removeCallbacks(debounce)
++        render()
++    }
++
++    private fun browse()=with(control) {
++        if(filters.childCount==0) {
++            filters.cell(search)
++            filters.cell(button("Find") { search.removeCallbacks(debounce); control.search() },90)
++            filters.cell(button("My stations") { library() },140)
++        }
++        search.setTextColor(ink)
++        search.setHintTextColor(muted)
++        shortcuts.removeAllViews()
++        listOf("name","country","language","tag").forEach { key ->
++            shortcuts.cell(button(if(key=="tag") "Genre" else key.replaceFirstChar { it.uppercase() },field==key) {
++                field=key
++                save()
++                search.requestFocus()
++            },112)
++        }
++        fun choices(key:String,items:String) {
++            shortcuts.cell(button(if(key=="country") "Countries" else "Genres") {
++                val options=items.split("|").toTypedArray()
++                AlertDialog.Builder(context).setTitle("Browse while parked").setItems(options) { _,i ->
++                    field=key
++                    search.setText(if(options[i]=="Worldwide") "" else options[i])
++                    search.removeCallbacks(debounce)
++                    control.search()
++                }.show()
++            })
++        }
++        choices("country","Netherlands|Italy|United Kingdom|Brazil|Germany|France|United States|Worldwide")
++        choices("tag","pop|rock|dance|classical|jazz|soul|news|talk|chillout|classic hits|world")
++    }
++
++    private fun tile(s:Station)=with(control) {
++        val on=active && current.id==s.id
++        row().apply {
++            background=surface(if(on) accent else card)
++            setPadding(dp(6),0,dp(4),0)
++            isFocusable=true
++            setOnClickListener { play(s); if(!connected) pair() }
++            setOnLongClickListener { manage(s); true }
++            cell(mark(s),52,56)
++            cell(row(true).apply {
++                cell(label(s.field("name"),18,if(on) ice else ink),-1,28)
++                cell(label(s.detail(),14,muted),-1,22)
++                val quality=listOf(s.field("codec"),s.optInt("kb").takeIf { it>0 }?.let { "$it kbps listed" }.orEmpty())
++                    .filter { it.isNotEmpty() }.joinToString(" · ")
++                cell(label(if(on) live.field("state") else quality,13,ice),-1,18)
++            },0,-1)
++            if(page!=0) cell(button(if(favorites.any { it.id==s.id }) "★" else "☆") { toggle(s) }.apply {
++                contentDescription="Toggle favorite "+s.field("name"); textSize=24f
++            },48,56)
++        }
++    }
++
++    private fun manage(s:Station)=with(control) {
++        val index=favorites.indexOfFirst { it.id==s.id }
++        val actions=linkedMapOf<String,()->Unit>()
++        if(index>0) actions["Move earlier"]={ favorites.add(index-1,favorites.removeAt(index)); save() }
++        if(index>=0 && index<favorites.lastIndex) actions["Move later"]={ favorites.add(index+1,favorites.removeAt(index)); save() }
++        actions[if(index>=0) "Remove favorite" else "Add favorite"]={ toggle(s) }
++        if(custom.any { it.id==s.id }) {
++            actions["Edit"]={ edit(s) }
++            actions["Delete station"]={
++                listOf(custom,recent,favorites).forEach { it.removeAll { item->item.id==s.id } }
++                if(selected.id==s.id) selected=JSONObject()
++                if(current.id==s.id) stop()
++                save()
++            }
++        }
++        AlertDialog.Builder(context).setTitle(s.field("name")).setItems(actions.keys.toTypedArray()) { _,i ->
++            actions.values.elementAt(i)()
++        }.show()
++        Unit
++    }
++
++    private fun library() {
++        val stations=control.custom
++        if(stations.isEmpty()) { edit(); return }
++        AlertDialog.Builder(context).setTitle("Custom stations · select to manage")
++            .setItems(stations.map { it.field("name") }.toTypedArray()) { _,i -> manage(stations[i]) }
++            .setPositiveButton("Add") { _,_->edit() }.show()
++    }
++
++    private fun edit(old:Station=JSONObject()) {
++        val box=row(true)
++        val inputs=listOf("name","url","art","country","genre").associateWith { key ->
++            EditText(context).apply {
++                hint=when(key) { "url"->"HTTPS stream"; "art"->"HTTPS logo (optional)"; else->key }
++                setText(old.field(key))
++                isSingleLine=true
++                box.cell(this,-1)
++            }
++        }
++        val dialog=AlertDialog.Builder(context).setTitle("Custom station · while parked")
++            .setView(ScrollView(context).apply { addView(box) }).setPositiveButton("Save",null)
++            .setNegativeButton("Cancel",null).show()
++        dialog.getButton(-1).setOnClickListener {
++            val item=JSONObject().put("id",old.id.ifBlank { "local-"+UUID.randomUUID() })
++            inputs.forEach { (key,input)->item.put(key,input.text.toString().trim()) }
++            if(item.field("name").length !in 1..80) { inputs["name"]!!.error="Enter 1–80 characters"; return@setOnClickListener }
++            for(key in listOf("url","art")) {
++                if(key=="art" && item.field(key).isEmpty()) continue
++                if(!safeStream(item.field(key))) { inputs[key]!!.error="Use HTTPS on port 443"; return@setOnClickListener }
++            }
++            with(control) {
++                if(old.id.isEmpty()) custom.add(item)
++                listOf(custom,recent,favorites).forEach { items->items.replaceAll { if(it.id==item.id) item else it } }
++                selected=item
++                save()
++            }
++            dialog.dismiss()
++        }
++    }
++
++    private fun pair() {
++        try {
++            if(android.os.Build.VERSION.SDK_INT>=31 && context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=0) {
++                (context as? Activity)?.requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT),121)
++                return
++            }
++            val peers=BluetoothAdapter.getDefaultAdapter()?.bondedDevices.orEmpty().toList()
++            AlertDialog.Builder(context).setTitle("Allow this tablet in DriveHub Radio on your phone, then choose the phone")
++                .setItems(peers.map { it.name }.toTypedArray()) { _,i ->
++                    runCatching { control.connect(peers[i]) }.onFailure { control.closeLink(); render() }
++                }.setNegativeButton("Disconnect") { _,_->control.closeLink(); render() }.show()
++        } catch(_:SecurityException) { Toast.makeText(context,"Nearby devices required",Toast.LENGTH_SHORT).show() }
++    }
++
++    private fun diagnostics()=with(control) {
++        val s=if(active) current else selected
++        AlertDialog.Builder(context).setTitle("Phone · Media3 via Bluetooth")
++            .setMessage(listOf(connection,s.field("name"),status(),s.field("codec")+"  "+s.optInt("kb").takeIf { it>0 }?.let { "$it kbps listed" }.orEmpty(),
++                "Retries: "+live.optInt("retry"),"Track metadata: "+live.field("track").isNotBlank(),
++                "Output unknown","Hold a preset to reorder or remove it while parked.").joinToString("\n"))
++            .setPositiveButton("Done",null).show()
++        Unit
++    }
++}
+diff --git a/app/src/main/res/drawable/ic_drive_radio.xml b/app/src/main/res/drawable/ic_drive_radio.xml
+new file mode 100644
+index 0000000..f757f38
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_drive_radio.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M3,7L18,1L19,3L9,7H20Q22,7 22,9V19Q22,21 20,21H4Q2,21 2,19V9Q2,7 3,7ZM4,9V11H15V9ZM17,9V11H20V9ZM7,13a3,3 0,1 0,0.01,0ZM13,14V16H20V14ZM13,17V19H20V17Z"/>
++</vector>

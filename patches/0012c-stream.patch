@@ -1,0 +1,322 @@
+diff --git a/phone/src/main/AndroidManifest.xml b/phone/src/main/AndroidManifest.xml
+new file mode 100644
+index 0000000..cfd5fa7
+--- /dev/null
++++ b/phone/src/main/AndroidManifest.xml
+@@ -0,0 +1,16 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.INTERNET"/>
++    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
++    <application android:label="DriveHub Radio" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
++        <activity android:name=".Setup" android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN"/>
++                <category android:name="android.intent.category.LAUNCHER"/>
++            </intent-filter>
++        </activity>
++        <service android:name=".RadioService" android:foregroundServiceType="connectedDevice|mediaPlayback" android:exported="false"/>
++    </application>
++</manifest>
+diff --git a/phone/src/main/java/dev/drivehub/phone/Directory.kt b/phone/src/main/java/dev/drivehub/phone/Directory.kt
+new file mode 100644
+index 0000000..99f4ffa
+--- /dev/null
++++ b/phone/src/main/java/dev/drivehub/phone/Directory.kt
+@@ -0,0 +1,66 @@
++package dev.drivehub.phone
++
++import android.net.Uri
++import org.json.*
++import java.net.*
++import java.util.concurrent.TimeUnit
++import okhttp3.*
++
++/** Only fixed directory endpoints. Never dereference a result here. */
++class Directory {
++    private val http=OkHttpClient.Builder().callTimeout(9,TimeUnit.SECONDS)
++        .followRedirects(false).build()
++    private var mirrors=listOf<String>()
++    private var expires=0L
++    private fun get(host:String,path:String):String {
++        val request=Request.Builder().url("https://$host/json/$path")
++            .header("User-Agent","DriveHub/0.0.12").build()
++        return http.newCall(request).execute().use {
++            check(it.isSuccessful)
++            val bytes=it.body!!.source()
++            check(!bytes.request(1048577))
++            bytes.readUtf8()
++        }
++    }
++
++    private fun request(path:String):String {
++        val base="all.api.radio-browser.info"
++        if(System.currentTimeMillis()>expires) {
++            val servers=runCatching { JSONArray(get(base,"servers")) }.getOrNull()
++            mirrors=(0 until (servers?.length() ?: 0)).map { servers!!.getJSONObject(it).optString("name") }
++                .filter { it.matches(Regex("[a-z0-9-]+[.]api[.]radio-browser[.]info")) }.shuffled()
++            expires=System.currentTimeMillis()+3600000
++        }
++        for(host in mirrors.take(2)+base) {
++            runCatching { get(host,path) }.getOrNull()?.let { return it }
++        }
++        error("Unavailable")
++    }
++
++    fun click(id:String) {
++        if(id.matches(Regex("[0-9a-f-]{36}"))) request("url/$id")
++    }
++
++    fun search(query:JSONObject):JSONObject {
++        val field=query.getString("field")
++        require(field in listOf("name","country","language","tag"))
++        val term=Uri.encode(query.getString("term").take(80))
++        val offset=query.getInt("offset").coerceIn(0,10000)
++        val rows=JSONArray(request("stations/search?$field=$term&hidebroken=true&order=clickcount&reverse=true&limit=16&offset=$offset"))
++        val result=JSONArray()
++        for(i in 0 until rows.length()) {
++            val row=rows.optJSONObject(i) ?: continue
++            val url=listOf(row.optString("url_resolved"),row.optString("url")).firstOrNull {
++                it.length<=900 && it.startsWith("https://") && it.none(Char::isISOControl)
++            } ?: continue
++            val name=row.optString("name").trim().take(80)
++            val id=row.optString("stationuuid")
++            if(name.isBlank() || !id.matches(Regex("[0-9a-f-]{36}"))) continue
++            result.put(JSONObject().put("id",id).put("name",name).put("url",url)
++                .put("country",row.optString("country").take(32)).put("genre",row.optString("tags").take(44))
++                .put("art",row.optString("favicon").take(200)).put("codec",row.optString("codec").take(12))
++                .put("kb",row.optInt("bitrate")).put("hls",row.optInt("hls")==1))
++        }
++        return JSONObject().put("rows",result).put("more",rows.length()==16)
++    }
++}
+diff --git a/phone/src/main/java/dev/drivehub/phone/RadioService.kt b/phone/src/main/java/dev/drivehub/phone/RadioService.kt
+new file mode 100644
+index 0000000..6c854c8
+--- /dev/null
++++ b/phone/src/main/java/dev/drivehub/phone/RadioService.kt
+@@ -0,0 +1,222 @@
++package dev.drivehub.phone
++
++import android.app.*
++import android.bluetooth.*
++import android.content.*
++import android.os.*
++import android.widget.*
++import androidx.media3.common.*
++import androidx.media3.session.*
++import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import androidx.media3.datasource.okhttp.OkHttpDataSource
++import okhttp3.*
++import org.json.JSONObject
++import java.io.*
++import java.net.*
++import java.util.UUID
++import java.util.concurrent.TimeUnit
++
++class Setup : Activity() {
++    override fun onResume() {
++        super.onResume()
++        val box = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(48,120,48,48)
++        }
++        setContentView(box)
++        fun action(label:String, run:()->Unit) {
++            box.addView(Button(this).apply { text=label; setOnClickListener { run() } })
++        }
++        box.addView(TextView(this).apply {
++            textSize=20f
++            text="DriveHub Radio\nPair in Bluetooth settings, then select your trusted tablet to enable remote playback. Keep car media audio connected."
++        })
++        if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=0) {
++            action("Nearby devices") { requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT),1) }
++            return
++        }
++        getSystemService(BluetoothManager::class.java).adapter.bondedDevices.forEach { device ->
++            action("Allow "+device.name) {
++                startForegroundService(Intent(this,RadioService::class.java).putExtra("peer",device.address))
++                Toast.makeText(this,"Listening for tablet",Toast.LENGTH_SHORT).show()
++            }
++        }
++        action("Disconnect and stop") { stopService(Intent(this,RadioService::class.java)) }
++    }
++}
++
++@androidx.media3.common.util.UnstableApi
++class RadioService : MediaSessionService() {
++    private lateinit var player:ExoPlayer
++    private lateinit var session:MediaSession
++    private val main=Handler(Looper.getMainLooper())
++    @Volatile private var listener:BluetoothServerSocket?=null
++    @Volatile private var link:BluetoothSocket?=null
++    private val writer=java.util.concurrent.Executors.newSingleThreadExecutor()
++    private val directory=Directory()
++    private val searches=java.util.concurrent.Executors.newFixedThreadPool(1) as java.util.concurrent.ThreadPoolExecutor
++    private var search:java.util.concurrent.Future<*>?=null
++    private var station=JSONObject()
++    private var attempt=0
++    private var failure=""
++    private var recovering=false
++    private val retry=Runnable { recovering=false; player.prepare(); player.play(); publish() }
++
++    override fun onGetSession(controllerInfo:MediaSession.ControllerInfo)=session
++
++    override fun onCreate() {
++        super.onCreate()
++        val client=OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
++            .connectTimeout(8,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS)
++            .followSslRedirects(false)
++            .dns(object:Dns {
++                override fun lookup(hostname:String):List<InetAddress> {
++                    val ips=InetAddress.getAllByName(hostname).toList()
++                    if(ips.any { it.isSiteLocalAddress || it.isLoopbackAddress || it.isAnyLocalAddress ||
++                        it.isLinkLocalAddress || it.isMulticastAddress || (it.address[0].toInt() and 254)==252 && it is Inet6Address ||
++                        it.hostAddress.orEmpty().startsWith("100.") }) throw UnknownHostException()
++                    return ips
++                }
++            }).addNetworkInterceptor { chain ->
++                val url=chain.request().url
++                if(!url.isHttps || url.port!=443 || url.username.isNotEmpty() || url.password.isNotEmpty())
++                    throw IOException("Restricted stream")
++                chain.proceed(chain.request())
++            }.build()
++        player=ExoPlayer.Builder(this)
++            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
++            .setAudioAttributes(AudioAttributes.DEFAULT,true).setHandleAudioBecomingNoisy(true).build()
++        session=MediaSession.Builder(this,player).build()
++        player.addListener(object:Player.Listener {
++            override fun onEvents(p:Player, events:Player.Events) {
++                if(!p.playWhenReady) cancelRecovery()
++                if(p.isPlaying) failure=""
++                publish()
++            }
++            override fun onPlayerError(error:PlaybackException) {
++                val status=generateSequence<Throwable>(error){it.cause}
++                    .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
++                    .firstOrNull()?.responseCode
++                failure=status?.let{"HTTP $it"} ?: error.errorCodeName
++                if(player.playWhenReady && attempt<4 && (status?.let { it>=500 || it==408 || it==429 }
++                    ?: (error.errorCode in 2000..2002))) {
++                    recovering=true
++                    main.postDelayed(retry,2000L shl attempt++)
++                }
++            }
++        })
++    }
++
++    private fun cancelRecovery() {
++        main.removeCallbacks(retry)
++        recovering=false
++    }
++
++    private fun publish() {
++        val socket=link ?: return
++        val state=when {
++            recovering -> "Reconnecting"
++            failure.isNotBlank() -> "Error"
++            player.isPlaying -> "Playing"
++            !player.playWhenReady -> "Stopped"
++            player.playbackState==Player.STATE_BUFFERING -> "Buffering"
++            player.playbackState==Player.STATE_ENDED -> "Ended"
++            player.playbackSuppressionReason!=0 -> "Interrupted"
++            else -> "Connecting"
++        }
++        val metadata=player.mediaMetadata
++        val format=player.audioFormat
++        val data=JSONObject().put("station",station).put("state",state)
++            .put("track",if(player.isPlaying) listOfNotNull(metadata.artist,metadata.title).joinToString(" — ").take(180) else "")
++            .put("error",failure).put("retry",attempt)
++            .put("codec",format?.sampleMimeType.orEmpty()).put("rate",format?.bitrate ?: -1).toString()
++        writer.execute { try { DataOutputStream(socket.outputStream).writeUTF(data) } catch(_:IOException){ socket.close() } }
++    }
++
++    private fun command(msg:JSONObject) {
++        if(msg.has("field")) {
++            val socket=link ?: return
++            search?.cancel(true)
++            searches.queue.clear()
++            search=searches.submit {
++                val response=runCatching { directory.search(msg) }.getOrElse { JSONObject().put("failed",true) }
++                val data=response.put("query",msg.optString("query")).toString()
++                writer.execute {
++                    try { DataOutputStream(socket.outputStream).writeUTF(data) }
++                    catch(_:IOException) { socket.close() }
++                }
++            }
++            return
++        }
++        cancelRecovery()
++        failure=""
++        attempt=0
++        player.stop()
++        player.clearMediaItems()
++        if(msg.has("url")) {
++            station=msg
++            val url=msg.getString("url")
++            val uri=runCatching { URI(url) }.getOrNull()
++            if(uri?.scheme!="https" || uri.host==null || uri.userInfo!=null || uri.port !in listOf(-1,443)) {
++                failure="HTTPS required"
++            } else {
++                val item=MediaItem.Builder().setUri(url)
++                    .setMediaMetadata(MediaMetadata.Builder().setStation(msg.optString("name")).build())
++                if(msg.optBoolean("hls")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
++                if(!msg.optString("id").startsWith("local-")) kotlin.concurrent.thread {
++                    runCatching { directory.click(msg.optString("id")) }
++                }
++                player.setMediaItem(item.build())
++                player.prepare()
++                player.play()
++            }
++        } else player.pause()
++        publish()
++    }
++
++    override fun onStartCommand(intent:Intent?, flags:Int, id:Int):Int {
++        val peer=intent?.getStringExtra("peer") ?: return super.onStartCommand(intent,flags,id)
++        val notifications=getSystemService(NotificationManager::class.java)
++        notifications.createNotificationChannel(NotificationChannel("control","Radio control",NotificationManager.IMPORTANCE_LOW))
++        startForeground(112,Notification.Builder(this,"control").setSmallIcon(android.R.drawable.ic_media_play)
++            .setContentTitle("DriveHub · tablet control enabled").build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
++        listener?.close()
++        link?.close()
++        val adapter=getSystemService(BluetoothManager::class.java).adapter
++        val server=adapter.listenUsingRfcommWithServiceRecord("DriveHub",UUID.fromString("c232364d-1795-486c-8422-bc9f7933ff01"))
++        listener=server
++        kotlin.concurrent.thread {
++            while(listener===server) {
++                val socket=try { server.accept() } catch(_:IOException){ break }
++                socket.use {
++                    if(it.remoteDevice.address==peer && it.remoteDevice.bondState==BluetoothDevice.BOND_BONDED && listener===server) {
++                        link=it
++                        main.post { publish() }
++                        val input=DataInputStream(it.inputStream)
++                        try {
++                            while(true) {
++                                val msg=JSONObject(input.readUTF())
++                                main.post { if(link===socket) command(msg) }
++                            }
++                        } catch(_:Exception) { if(link===socket) link=null }
++                    }
++                }
++            }
++        }
++        return START_NOT_STICKY
++    }
++
++    override fun onDestroy() {
++        listener?.close()
++        listener=null
++        link?.close()
++        link=null
++        main.removeCallbacksAndMessages(null)
++        session.release()
++        player.release()
++        searches.shutdownNow()
++        writer.shutdownNow()
++        super.onDestroy()
++    }
++}
