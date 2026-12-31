@@ -25,4 +25,4 @@ Commit and tag each accepted result with its test evidence.
 0.0.11B core GPS checks accepted by owner. Remaining validation gaps in NATIVE_GPS.md. 11C trip computer awaits approval.
 
 
-Owner authorized implementation through 0.0.11G before combined validation. C trip recording, D motion engine, E live G-force, F system diagnostics and G appearance are implemented candidates. See [combined validation](telemetry/11CG-VALIDATION.md). They are not physically accepted. 11H remains gated. Preserve v0.0.11A visual and v0.0.11B GPS baselines.
+Owner authorized implementation through 0.0.11G before combined validation. C trip recording, D motion engine, E live G-force, F system diagnostics and G appearance are implemented candidates. See [combined validation](telemetry/11CG-VALIDATION.md). Owner accepted the installed combined candidate on 31 December 2026 ("validated"). Detailed scenario results were not supplied; retain documented validation gaps. Accepted baseline tag v0.0.11G. 11H remains gated. Preserve v0.0.11A visual and v0.0.11B GPS baselines.

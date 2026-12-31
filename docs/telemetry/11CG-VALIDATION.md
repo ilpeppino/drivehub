@@ -1,4 +1,10 @@
-# 0.0.11C–G combined candidate — 30 December 2026
+# 0.0.11C–G — accepted baseline
+
+Owner acceptance, 31 December 2026: **PASS (owner-reported overall validation)**. Owner stated "validated" after ADB verification that the installed APK exactly matched candidate v0.0.11G-candidate.1, implementation commit 2231e92, SHA-256 `bb6318e6eef759647797a52e566ec44326b0a271f6570d12daa67cb3564025d3`. Accepted baseline tag: **v0.0.11G**. No application code or APK changed during acceptance recording.
+
+The owner did not supply individual scenario outcomes or performance measurements. Earlier PARTIAL / NOT TESTED statuses below remain the detailed evidence record; acceptance does not turn them into independently observed passes. 0.0.11H and further screens remain gated pending explicit approval.
+
+## Candidate report — 30 December 2026
 
 Owner explicitly authorized implementation through G followed by combined validation. This supersedes individual implementation gates for this batch. Acceptance remains pending; do not start H or another screen. Accepted visual tag v0.0.11A and native GPS tag v0.0.11B remain rollback references. Parent commits 298a211, 70ed0be, 85752bf, e743511 and f5abea0 isolate functional areas; the integration commit containing this report completes the candidate. No acceptance tag was created.
 
@@ -61,4 +67,4 @@ Build GithubDebug with Java 17 and the documented SDK/NDK toolchain. Keys remain
 
 Primary references: [native sensors](https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview), [motion sensors](https://developer.android.com/develop/sensors-and-location/sensors/sensors_motion), [position sensors](https://developer.android.com/develop/sensors-and-location/sensors/sensors_position), [Location](https://developer.android.com/reference/android/location/Location), [GNSS status](https://developer.android.com/reference/android/location/GnssStatus), [BatteryManager](https://developer.android.com/reference/android/os/BatteryManager). They document APIs, not this ROM's reliability.
 
-Decision: candidate ready for owner evaluation; NO-GO for declaring C–G physically accepted. Stop before H pending explicit approval.
+Original candidate decision (30 December): ready for owner evaluation; physical acceptance pending at that time. Superseded by the overall owner acceptance recorded above. Detailed test limitations remain. Stop before H pending explicit approval.
