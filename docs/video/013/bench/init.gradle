@@ -1,0 +1,6 @@
+allprojects { project ->
+    project.plugins.withId("com.android.application") {
+        project.android.sourceSets.debug.java.srcDir("/tmp/dh013bench/java")
+        project.android.sourceSets.debug.manifest.srcFile("/tmp/dh013bench/AndroidManifest.xml")
+    }
+}

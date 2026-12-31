@@ -1,0 +1,397 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt
+new file mode 100644
+index 0000000..700eed5
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt
+@@ -0,0 +1,35 @@
++package com.andrerinas.openheadunit.aap
++
++import okhttp3.HttpUrl.Companion.toHttpUrl
++import org.json.JSONObject
++
++internal data class Clip(val id: String, val title: String, val channel: String, val image: String?) {
++    val page get() = "https://www.youtube.com/watch?v=$id"
++}
++
++internal fun catalogUrl(query: String, token: String?) =
++    "https://www.googleapis.com/youtube/v3/".toHttpUrl().newBuilder().apply {
++        addPathSegment(if (query.isBlank()) "videos" else "search")
++        addQueryParameter("part", "snippet")
++        addQueryParameter("maxResults", "18")
++        if (query.isBlank()) addQueryParameter("chart", "mostPopular")
++        else {
++            addQueryParameter("type", "video")
++            addQueryParameter("q", query)
++            addQueryParameter("safeSearch", "strict")
++        }
++        token?.let { addQueryParameter("pageToken", it) }
++    }.build()
++
++internal fun clips(json: JSONObject): List<Clip> = buildList {
++    val items = json.getJSONArray("items")
++    for (index in 0 until items.length()) {
++        val item = items.getJSONObject(index)
++        val id = item.optJSONObject("id")?.optString("videoId") ?: item.optString("id")
++        if (!id.matches(Regex("[a-zA-Z0-9_-]{11}"))) continue
++        val snippet = item.getJSONObject("snippet")
++        val image = snippet.optJSONObject("thumbnails")?.optJSONObject("medium")?.optString("url")
++        add(Clip(id, snippet.getString("title"), snippet.optString("channelTitle"),
++            image?.takeIf { it.startsWith("https://i.ytimg.com/") }))
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+index 6ee774a..67bae63 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -49,56 +49,210 @@ internal class VideoPanel(
+         addView(it, LinearLayout.LayoutParams(-2, dp(50)).apply { marginEnd = dp(8) })
+     }
+ 
+-    private val siteButton = actions.action(site.name) {
+-        site = if (site == VideoSite.MOBILE) VideoSite.STANDARD else VideoSite.MOBILE
+-        prefs.edit().putString("site", site.name).apply()
+-        refresh()
+-    }
+-    private val resumePage = actions.action("Resume page") { lastPage?.let(::start) }
+-    private val launch = actions.action("Open YouTube") {
+-        val url = site.destination(address.text.toString())
+-        if (url == null) status.text = "Enter a search or an HTTPS YouTube link"
+-        else start(url)
+-    }
++    private val grid = GridLayout(context)
++    private val scroll = ScrollView(context)
++    private val more = Button(context)
++    private val images = mutableListOf<Call>()
++    private var key = ""
++    private var query = ""
++    private var token: String? = null
++    private var selected: View? = null
+ 
+     init {
+         isClickable = true
+         setBackgroundColor(ink)
+         menu.orientation = LinearLayout.VERTICAL
+-        menu.gravity = Gravity.CENTER_HORIZONTAL
+-        menu.setPadding(dp(40), dp(18), dp(40), dp(18))
+-        addView(ScrollView(context).apply { addView(menu) })
+-        fun label(view: TextView, size: Float, color: Int) {
+-            view.textSize = size
+-            view.setTextColor(color)
+-            view.gravity = Gravity.CENTER
+-            view.setPadding(0, dp(10), 0, dp(10))
+-            menu.addView(view)
++        menu.setPadding(dp(16), dp(6), dp(16), 0)
++        addView(menu)
++        menu.addView(actions)
++        actions.gravity = Gravity.CENTER_VERTICAL
++        actions.addView(TextView(context).apply {
++            text = "YouTube  "
++            textSize = 25f
++            setTextColor(Color.WHITE)
++        })
++        address.apply {
++            hint = "Search YouTube"
++            setSingleLine()
++            setTextColor(Color.WHITE)
++            setHintTextColor(ice)
++            textSize = 20f
++            isSaveEnabled = false
++            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
++            setOnEditorActionListener { _, _, _ -> search(); true }
+         }
+-        label(TextView(context).apply { text = "YouTube" }, 30f, Color.WHITE)
+-        label(status, 22f, ice)
+-        label(TextView(context).apply {
+-            text = "Parking cannot be verified on this display.\nUse a dedicated screen outside the driver’s view for passenger video."
+-        }, 17f, Color.WHITE)
+-        address.hint = "Search or paste a YouTube link"
+-        address.setHintTextColor(ice)
+-        address.setTextColor(Color.WHITE)
+-        address.setSingleLine()
+-        address.isSaveEnabled = false
+-        if (Build.VERSION.SDK_INT >= 26) address.importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+-        menu.addView(address, LinearLayout.LayoutParams(dp(520), dp(56)))
+-        actions.gravity = Gravity.CENTER
+-        actions.action("Check connection") { probe() }
+-        actions.action("Clear local data") {
+-            prefs.edit().clear().apply()
+-            lastPage = null
+-            site = VideoSite.MOBILE
+-            address.text.clear()
+-            refresh()
++        actions.addView(address, LinearLayout.LayoutParams(0, dp(58), 1f))
++        actions.action("Search") { search() }
++        actions.action("Popular") { address.text.clear(); search() }
++        actions.action("Settings") { settings() }
++        status.setTextColor(ice)
++        status.textSize = 17f
++        status.gravity = Gravity.CENTER_VERTICAL
++        menu.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
++        grid.columnCount = if (resources.configuration.screenWidthDp >= 900) 3 else 2
++        val list = LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            addView(grid)
++            addView(more)
+         }
+-        menu.addView(actions)
+-        label(details, 15f, ice)
+-        addView(stage.apply { visibility = GONE })
++        more.text = "More videos"
++        more.visibility = GONE
++        more.setOnClickListener { load(token) }
++        scroll.addView(list)
++        menu.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
++        addView(stage.apply { visibility = GONE; setBackgroundColor(ink) })
++        status.text = "Add a YouTube Data API key in Settings to browse"
++    }
++
++    private fun settings() {
++        refresh()
++        val field = EditText(context).apply {
++            hint = "YouTube Data API key · this session only"
++            inputType = 129
++            isSaveEnabled = false
++            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
++        }
++        val box = LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            addView(details)
++            addView(field)
++            action("Check connection") { probe() }
++            action("Forget key") { key = ""; resetResults(); status.text = "Key removed" }
++        }
++        android.app.AlertDialog.Builder(context).setTitle("YouTube · Development settings")
++            .setView(box).setPositiveButton("Apply") { _, _ ->
++                if (field.text.isNotBlank()) {
++                    key = field.text.toString().trim()
++                    search()
++                }
++            }.setNegativeButton("Close", null).show()
++    }
++
++    private fun resetResults() {
++        call?.cancel()
++        call = null
++        images.forEach { it.cancel() }
++        images.clear()
++        selected = null
++        grid.removeAllViews()
++        scroll.scrollTo(0, 0)
++        token = null
++        more.visibility = GONE
++    }
++
++    private fun search() {
++        val input = address.text.toString().trim()
++        if (input.startsWith("https://")) {
++            verifiedPage(input)?.let { start(it) } ?: run { status.text = "Invalid YouTube link" }
++            return
++        }
++        if (key.isEmpty()) {
++            if (access().allowed) {
++                site.destination(input)?.let { start(it) }
++                return
++            }
++            status.text = "Add a YouTube Data API key in Settings to browse"
++            return
++        }
++        query = input
++        resetResults()
++        load(null)
++    }
++
++    @Suppress("DEPRECATION")
++    private fun load(page: String?) {
++        val signature = context.packageManager.getPackageInfo(context.packageName, 64)
++            .signatures?.firstOrNull() ?: return
++        val cert = java.security.MessageDigest.getInstance("SHA-1").digest(signature.toByteArray())
++            .joinToString("") { "%02X".format(it) }
++        val request = radioHttp.newCall(Request.Builder().url(catalogUrl(query, page))
++            .header("X-Android-Package", context.packageName).header("X-Android-Cert", cert)
++            .header("X-Goog-Api-Key", key).build())
++        call?.cancel()
++        call = request
++        status.text = "Loading videos…"
++        more.isEnabled = false
++        request.enqueue(object : Callback {
++            override fun onFailure(call: Call, e: IOException) = finish(null, "Check internet and retry")
++            override fun onResponse(call: Call, response: Response) {
++                val result = runCatching {
++                    response.use {
++                        check(it.isSuccessful)
++                        val json = org.json.JSONObject(it.body!!.string())
++                        clips(json) to json.optString("nextPageToken").ifBlank { null }
++                    }
++                }.getOrNull()
++                finish(result, "YouTube request failed (${response.code}) · check key and quota")
++            }
++            fun finish(result: Pair<List<Clip>, String?>?, error: String) {
++                post {
++                    if (call !== request || !active) return@post
++                    more.isEnabled = true
++                    if (result == null) status.text = error
++                    else {
++                        token = result.second
++                        result.first.forEach(::card)
++                        more.visibility = if (token == null) GONE else VISIBLE
++                        status.text = when {
++                            grid.childCount == 0 -> "No videos found"
++                            query.isBlank() -> "Popular on YouTube"
++                            else -> "Results for $query"
++                        }
++                    }
++                }
++            }
++        })
++    }
++
++    private fun card(clip: Clip) {
++        val tile = LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            setBackgroundColor(0xff203340.toInt())
++            setPadding(dp(6), dp(6), dp(6), dp(6))
++        }
++        val photo = ImageView(context).apply {
++            scaleType = ImageView.ScaleType.CENTER_CROP
++            contentDescription = clip.title
++            setBackgroundColor(ink)
++        }
++        tile.addView(photo, LinearLayout.LayoutParams(-1, dp(156)))
++        tile.addView(TextView(context).apply {
++            text = android.text.Html.fromHtml(android.text.TextUtils.htmlEncode(clip.title)
++                .replace("&amp;", "&"), 0).toString()
++            textSize = 18f
++            setTextColor(Color.WHITE)
++            minLines = 2
++            maxLines = 2
++        })
++        tile.addView(TextView(context).apply {
++            text = clip.channel
++            setTextColor(ice)
++            textSize = 16f
++            maxLines = 1
++        })
++        tile.setOnClickListener {
++            selected?.setBackgroundColor(0xff203340.toInt())
++            selected = tile
++            tile.setBackgroundColor(0xff196083.toInt())
++            start(clip.page)
++        }
++        grid.addView(tile, GridLayout.LayoutParams().apply {
++            width = 0
++            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
++            setMargins(dp(5), dp(5), dp(5), dp(5))
++        })
++        val url = clip.image ?: return
++        val image = radioHttp.newCall(Request.Builder().url(url).build())
++        images.add(image)
++        image.enqueue(object : Callback {
++            override fun onFailure(call: Call, e: IOException) = Unit
++            override fun onResponse(call: Call, response: Response) {
++                val bitmap = response.use {
++                    if (it.isSuccessful) android.graphics.BitmapFactory.decodeStream(it.body?.byteStream()) else null
++                }
++                photo.post { if (!image.isCanceled()) photo.setImageBitmap(bitmap) }
++            }
++        })
+     }
+ 
+     private fun access() = VideoAccess(evidence(), active && isShown && hasWindowFocus(),
+@@ -114,13 +268,6 @@ internal class VideoPanel(
+     }
+ 
+     private fun refresh() {
+-        val state = access()
+-        status.text = state.reason
+-        launch.isEnabled = state.allowed
+-        resumePage.visibility = if (state.allowed && lastPage != null) VISIBLE else GONE
+-        address.isEnabled = state.allowed
+-        launch.alpha = if (state.allowed) 1f else .45f
+-        siteButton.text = site.name
+         val cm = context.getSystemService(ConnectivityManager::class.java)
+         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+         val route = when {
+@@ -153,28 +300,32 @@ internal class VideoPanel(
+     }
+ 
+     private fun start(url: String) {
+-        if (!access().allowed || verifiedPage(url) == null) return refresh()
++        if (!access().allowed || verifiedPage(url) == null) run { status.text = access().reason; return }
+         call?.cancel()
+         call = null
+         stage.visibility = VISIBLE
+         runCatching {
+             val session = VideoWeb(stage, { access().allowed }, { lastPage = it }, { error ->
+-                post { leave(); status.text = error }
++                post { if (provider != null) { stopPlayer(); status.text = error } }
+             })
+             provider = session
+             session.open(url)
+         }.onFailure {
+-            leave()
++            stopPlayer()
+             status.text = "Unable to initialize WebView"
+         }
+     }
+ 
+-    fun back() = provider?.run { exitExpanded() || navigateBack() } ?: false
++    fun back() = provider?.run { exitExpanded() || navigateBack() || run { stopPlayer(); true } } ?: false
+ 
+     fun leave() {
+         active = false
+         call?.cancel()
+         call = null
++        stopPlayer()
++    }
++
++    private fun stopPlayer() {
+         provider?.close()
+         provider = null
+         stage.removeAllViews()
+@@ -183,6 +334,8 @@ internal class VideoPanel(
+ 
+     override fun onDetachedFromWindow() {
+         leave()
++        resetResults()
++        key = ""
+         super.onDetachedFromWindow()
+     }
+ }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+index 1d952cd..4f8f25f 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -47,7 +47,7 @@ class VideoPanelTest {
+         assertTrue(selector.isSelected)
+         assertEquals(View.VISIBLE,video.visibility)
+         assertEquals(View.GONE,radio.visibility)
+-        assertFalse(video.descendants().filterIsInstance<EditText>().single().isEnabled)
++        assertTrue(video.descendants().filterIsInstance<EditText>().single().isEnabled)
+         assertTrue(video.descendants().none { it is android.webkit.WebView })
+         frame.measure(View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY),
+             View.MeasureSpec.makeMeasureSpec(1200,View.MeasureSpec.EXACTLY))
+@@ -77,6 +77,24 @@ class VideoPanelTest {
+         }
+     }
+ 
++    @Test fun catalog() {
++        assertEquals("a & b", catalogUrl("a & b", "next").queryParameter("q"))
++        assertEquals("mostPopular", catalogUrl("", null).queryParameter("chart"))
++        assertTrue(VideoAccess(VideoEvidence.ISOLATED_PASSENGER,true,true,false).allowed)
++    }
++    @Test fun metadata() {
++        val snippet = JSONObject().put("title", "Test").put("channelTitle", "Channel")
++            .put("thumbnails", JSONObject().put("medium", JSONObject().put("url", "https://evil.org/")))
++        val item = JSONObject().put("id", JSONObject().put("videoId", "abcdefghijk")).put("snippet", snippet)
++        val data = JSONObject().put("items", JSONArray().put(item))
++        val clip = clips(data).single()
++        assertNull(clip.image)
++        assertEquals("Channel", clip.channel)
++        assertEquals("https://www.youtube.com/watch?v=abcdefghijk", clip.page)
++        item.put("id", "../bad")
++        assertTrue(clips(data).isEmpty())
++    }
++
+     @Test fun authorization() {
+         val ok = VideoAccess(VideoEvidence.PARK_CONFIRMED,true,true,false)
+         assertTrue(ok.allowed)
