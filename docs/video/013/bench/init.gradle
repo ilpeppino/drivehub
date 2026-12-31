@@ -1,6 +1,8 @@
 allprojects { project ->
     project.plugins.withId("com.android.application") {
+        project.android.defaultConfig.applicationIdSuffix = ".bench013"
+        project.android.defaultConfig.minSdk = 28
         project.android.sourceSets.debug.java.srcDir("/tmp/dh013bench/java")
-        project.android.sourceSets.debug.manifest.srcFile("/tmp/dh013bench/AndroidManifest.xml")
+        project.android.sourceSets.main.manifest.srcFile("/tmp/dh013bench/AndroidManifest.xml")
     }
 }

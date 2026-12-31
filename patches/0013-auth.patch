@@ -1,0 +1,55 @@
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -34,7 +34,7 @@
+ 
+ // Must be supplied by a continuously monitored installation-specific source.
+ // Neither the tablet nor Android Auto exposes verified Park or passenger placement.
+-internal enum class VideoEvidence { UNKNOWN, PARK_CONFIRMED, ISOLATED_PASSENGER }
++internal enum class VideoEvidence { UNKNOWN, NON_VEHICLE, PARK_CONFIRMED, ISOLATED_PASSENGER }
+ 
+ internal data class VideoAccess(
+     val evidence: VideoEvidence,
+@@ -65,3 +65,18 @@
+     return path in setOf("/", "/results", "/feed/trending", "/feed/explore") ||
+         path.startsWith("/@") || path.startsWith("/channel/")
+ }
++
++internal class PlaybackAuthorization(
++    private val passengerDisplay: (android.view.Display) -> Boolean = { false },
++    private val parked: () -> Boolean = { false }
++) {
++    fun evidence(view: android.view.View): VideoEvidence {
++        val display = view.display ?: return VideoEvidence.UNKNOWN
++        return when {
++            display.displayId != android.view.Display.DEFAULT_DISPLAY &&
++                display.isValid && passengerDisplay(display) -> VideoEvidence.ISOLATED_PASSENGER
++            parked() -> VideoEvidence.PARK_CONFIRMED
++            else -> VideoEvidence.UNKNOWN
++        }
++    }
++}
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -7,7 +7,7 @@
+ internal class VideoPanel(
+     context: Context,
+     private val radioActive: () -> Boolean,
+-    private val evidence: () -> VideoEvidence = { VideoEvidence.UNKNOWN }
++    private val authorization: PlaybackAuthorization = PlaybackAuthorization()
+ ) : FrameLayout(context) {
+     private var session: VideoWeb? = null
+     private var page = VideoSite.MOBILE.home
+@@ -22,11 +22,11 @@
+         active = true
+         if (session != null) return
+         removeAllViews()
+-        val discovery = evidence() == VideoEvidence.UNKNOWN || radioActive()
++        val discovery = authorization.evidence(this) == VideoEvidence.UNKNOWN || radioActive()
+         val url = if (discovery && !browsePage(page)) VideoSite.MOBILE.home else page
+         runCatching {
+             val player = VideoWeb(this, {
+-                active && (discovery || VideoAccess(evidence(), isShown && hasWindowFocus(),
++                active && (discovery || VideoAccess(authorization.evidence(this), isShown && hasWindowFocus(),
+                     true, radioActive()).allowed)
+             }, { page = it }, { message ->
+                 val source = session

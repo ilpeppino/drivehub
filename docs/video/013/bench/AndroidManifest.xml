@@ -1,3 +1,3 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-sdk xmlns:tools="http://schemas.android.com/tools" tools:overrideLibrary="rikka.shizuku.provider, rikka.shizuku.api, rikka.shizuku.shared, rikka.shizuku.aidl, com.topjohnwu.superuser"/><uses-permission android:name="android.permission.INTERNET"/><application android:label="DriveHub Bench">
 <activity android:name=".aap.VideoBench" android:screenOrientation="landscape" android:exported="true" android:theme="@style/AppTheme" />
 </application></manifest>
