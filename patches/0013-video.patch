@@ -26,7 +26,7 @@ index 939e976..9c5b140 100644
          <package android:name="com.hzbhd.service.bluetooth" />
          <package android:name="moe.shizuku.privileged.api" />
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
-index 678388a..c93c97d 100644
+index 678388a..56b2b2b 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
 @@ -1516,6 +1516,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
@@ -37,8 +37,16 @@ index 678388a..c93c97d 100644
          clearTwoFingerTracking()
          isForeground = false
          stopIdleRelock()
+@@ -1604,6 +1605,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+ 
+     override fun onResume() {
+         super.onResume()
++        if (::driveHubBar.isInitialized) driveHubBar.resumeVideo()
+         ProjectionRaiseGate.noteOurScreenInFront()
+         isForeground = true
+         userLeftDeliberately = false
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
-index e7a8855..6400fdd 100644
+index e7a8855..a2d4047 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
 @@ -20,7 +20,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
@@ -58,31 +66,25 @@ index e7a8855..6400fdd 100644
      private lateinit var radio: RadioPanel
      private val controls = LinearLayout(context)
      private val control = RadioControl(context) {
-@@ -51,6 +52,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+@@ -51,6 +52,8 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
          super.onDetachedFromWindow()
      }
      var onProjectionRequested: (() -> Unit)? = null
++    fun resumeVideo() { if (current == Tab.VIDEO) video.enter() }
 +    fun suspendVideo() { if (current == Tab.VIDEO) video.leave() }
      fun showSensors() { select(Tab.SENSORS) }
      private var current = Tab.AUTO
      val showingPanel get() = current != Tab.AUTO
-@@ -60,11 +62,13 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
-     fun bind(content: TextView) {
-         panel = content
-         sensors = SensorDashboard(context).apply { visibility = View.GONE }
--        (panel.parent as android.widget.FrameLayout).addView(sensors,
-+        (this.panel.parent as android.widget.FrameLayout).addView(sensors,
-             android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+@@ -65,6 +68,8 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
          radio = RadioPanel(context,control).apply { visibility = View.GONE }
--        (panel.parent as android.widget.FrameLayout).addView(radio,
-+        (this.panel.parent as android.widget.FrameLayout).addView(radio,
+         (panel.parent as android.widget.FrameLayout).addView(radio,
              android.widget.FrameLayout.LayoutParams(-1,-1))
-+        video = VideoPanel(context, { control.playing }).apply { visibility = GONE }
-+        (this.panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
++        video = VideoPanel(context, { control.active }).apply { visibility = GONE }
++        (panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
          orientation = HORIZONTAL
          layoutDirection = View.LAYOUT_DIRECTION_LTR
          gravity = Gravity.CENTER_VERTICAL
-@@ -76,7 +80,6 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+@@ -76,7 +81,6 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
                  setImageResource(tab.icon)
                  setColorFilter(Color.WHITE)
                  contentDescription = tab.label
@@ -90,16 +92,7 @@ index e7a8855..6400fdd 100644
                  alpha = if (isEnabled) 1f else 0.35f
                  setOnClickListener { select(tab) }
              }, LayoutParams(dp(52), dp(48)))
-@@ -88,7 +91,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
-             isSingleLine = true
-             ellipsize = TextUtils.TruncateAt.END
-         }
--        val guidanceRow = LinearLayout(context).apply {
-+        (this.panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
-             orientation = HORIZONTAL
-             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-             // Measure the road last so only it shrinks when the guidance row fills up.
-@@ -127,14 +130,15 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+@@ -127,14 +131,15 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
      }
  
      fun returnToProjection(): Boolean {
@@ -116,7 +109,7 @@ index e7a8855..6400fdd 100644
          current = tab
          Tab.entries.forEachIndexed { index, item ->
              getChildAt(index).apply {
-@@ -146,8 +150,10 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+@@ -146,8 +151,10 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
              }
          }
          renderContext()
@@ -130,10 +123,10 @@ index e7a8855..6400fdd 100644
          sensors.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
 new file mode 100644
-index 0000000..cce4806
+index 0000000..6ee774a
 --- /dev/null
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,188 @@
 +package com.andrerinas.openheadunit.aap
 +
 +import android.content.Context
@@ -190,6 +183,7 @@ index 0000000..cce4806
 +        prefs.edit().putString("site", site.name).apply()
 +        refresh()
 +    }
++    private val resumePage = actions.action("Resume page") { lastPage?.let(::start) }
 +    private val launch = actions.action("Open YouTube") {
 +        val url = site.destination(address.text.toString())
 +        if (url == null) status.text = "Enter a search or an HTTPS YouTube link"
@@ -252,6 +246,7 @@ index 0000000..cce4806
 +        val state = access()
 +        status.text = state.reason
 +        launch.isEnabled = state.allowed
++        resumePage.visibility = if (state.allowed && lastPage != null) VISIBLE else GONE
 +        address.isEnabled = state.allowed
 +        launch.alpha = if (state.allowed) 1f else .45f
 +        siteButton.text = site.name
@@ -273,7 +268,7 @@ index 0000000..cce4806
 +        call?.cancel()
 +        refresh()
 +        status.text = "Checking YouTube…"
-+        val request =  radioHttp.newCall(Request.Builder().url(site.home).head().build())
++        val request = radioHttp.newCall(Request.Builder().url(site.home).head().build())
 +        call = request
 +        request.enqueue(object : Callback {
 +            fun result(message: String) {
@@ -386,6 +381,148 @@ index 0000000..5fc218f
 +    fun exitExpanded(): Boolean
 +    fun navigateBack(): Boolean
 +}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+new file mode 100644
+index 0000000..9cd2e14
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+@@ -0,0 +1,136 @@
++package com.andrerinas.openheadunit.aap
++
++import android.graphics.Bitmap
++import android.view.View
++import android.webkit.*
++import android.widget.*
++
++internal class VideoWeb(
++    private val stage: FrameLayout,
++    private val permitted: () -> Boolean,
++    private val remember: (String) -> Unit,
++    private val failure: (String) -> Unit
++) : VideoProvider {
++    private val browser = WebView(stage.context)
++    private var expanded: View? = null
++    private var callback: WebChromeClient.CustomViewCallback? = null
++    private var restoreHome: (() -> Unit)? = null
++    private var closed = false
++    private val monitor = object : Runnable {
++        override fun run() {
++            if (closed) return
++            if (permitted()) stage.postDelayed(this, 200)
++            else {
++                close()
++                failure("Video stopped")
++            }
++        }
++    }
++
++    override fun open(url: String) {
++        if (closed || !permitted() || verifiedPage(url) == null) return
++        val column = LinearLayout(stage.context).apply { orientation = LinearLayout.VERTICAL }
++        stage.addView(column)
++        val row = LinearLayout(stage.context)
++        column.addView(row)
++        fun button(label: String, action: () -> Unit) = Button(stage.context).apply {
++            text = label
++            setOnClickListener { if (permitted()) action() }
++            row.addView(this, LinearLayout.LayoutParams(0,-2,1f))
++        }
++        val home = button("Home") { browser.loadUrl("https://www.youtube.com/") }
++        val previous = button("Back") { navigateBack() }
++        val next = button("Forward") { if (browser.canGoForward()) browser.goForward() }
++        button("Reload") { browser.reload() }
++        button("Close") { failure("Closed") }
++        previous.isEnabled = false
++        next.isEnabled = false
++        column.addView(browser, LinearLayout.LayoutParams(-1,0,1f))
++        browser.settings.apply {
++            allowFileAccess = false
++            allowContentAccess = false
++            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
++            mediaPlaybackRequiresUserGesture = true
++            javaScriptCanOpenWindowsAutomatically = false
++            domStorageEnabled = true
++            javaScriptEnabled = true
++        }
++        CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false)
++        browser.setDownloadListener { _, _, _, _, _ -> failure("Downloads unavailable") }
++        browser.webViewClient = object : WebViewClient() {
++            override fun shouldOverrideUrlLoading(view: WebView, url: String) =
++                !permitted() || verifiedPage(url) == null
++
++            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
++                if (!permitted() || verifiedPage(url) == null) {
++                    view.stopLoading()
++                    failure("Navigation blocked")
++                }
++            }
++
++            override fun onPageFinished(view: WebView, url: String) {
++                if (closed) return
++                previous.isEnabled = view.canGoBack()
++                next.isEnabled = view.canGoForward()
++                verifiedPage(url)?.let(remember)
++            }
++
++            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
++                if (request.isForMainFrame) failure("Page failed · ${error.errorCode}")
++            }
++
++            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
++                close()
++                failure("WebView stopped")
++                return true
++            }
++        }
++        browser.webChromeClient = object : WebChromeClient() {
++            override fun onShowCustomView(view: View, cb: CustomViewCallback) {
++                if (closed || !permitted() || expanded != null) return cb.onCustomViewHidden()
++                callback = cb
++                expanded = view
++                stage.addView(view, FrameLayout.LayoutParams(-1,-1))
++                home.text = "Exit"
++                home.setOnClickListener { exitExpanded() }
++                restoreHome = {
++                    home.text = "Home"
++                    home.setOnClickListener { browser.loadUrl("https://www.youtube.com/") }
++                }
++                (view.layoutParams as FrameLayout.LayoutParams).apply {
++                    topMargin = row.height
++                    view.layoutParams = this
++                }
++            }
++            override fun onHideCustomView() { exitExpanded() }
++        }
++        monitor.run()
++        if (!closed) browser.loadUrl(url)
++    }
++
++    override fun exitExpanded(): Boolean {
++        val view = expanded ?: return false
++        expanded = null
++        stage.removeView(view)
++        restoreHome?.invoke()
++        val cb = callback
++        callback = null
++        cb?.onCustomViewHidden()
++        return true
++    }
++
++    override fun navigateBack(): Boolean {
++        if (!permitted() || !browser.canGoBack()) return false
++        browser.goBack()
++        return true
++    }
++
++    override fun close() {
++        if (closed) return
++        closed = true
++        stage.removeCallbacks(monitor)
++        exitExpanded()
++        (browser.parent as? android.view.ViewGroup)?.removeView(browser)
++        browser.destroy()
++    }
++}
 diff --git a/app/src/main/res/drawable/ic_drive_video.xml b/app/src/main/res/drawable/ic_drive_video.xml
 new file mode 100644
 index 0000000..51b5907
@@ -397,3 +534,97 @@ index 0000000..51b5907
 + <path android:fillColor="#ffffff" android:fillType="evenOdd"
 + android:pathData="M6,4 H18 Q23,4 23,9 V15 Q23,20 18,20 H6 Q1,20 1,15 V9 Q1,4 6,4 Z M10,8 L17,12 L10,16 Z"/>
 +</vector>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+new file mode 100644
+index 0000000..1d952cd
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -0,0 +1,88 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.Application
++import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.view.View
++import android.view.ViewGroup
++import android.widget.*
++import org.json.*
++import okhttp3.ResponseBody.Companion.toResponseBody
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.net.InetAddress
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application=Application::class,sdk=[34],qualifiers="w1280dp-h800dp-land-hdpi")
++class VideoPanelTest {
++
++    private fun View.descendants():List<View> = if(this is ViewGroup)
++        listOf(this)+(0 until childCount).flatMap { getChildAt(it).descendants() } else listOf(this)
++
++    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
++    fun tabletViews() {
++        val activity=org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
++        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat)
++        val context=activity
++        val frame=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
++        val bar=DriveHubBar(context,null)
++        frame.addView(bar,LinearLayout.LayoutParams(-1,-2))
++        val parent=FrameLayout(context)
++        frame.addView(parent,LinearLayout.LayoutParams(-1,0,1f))
++        val panel=TextView(context)
++        parent.addView(panel)
++        bar.bind(panel)
++        val radio=parent.descendants().filterIsInstance<RadioPanel>().single()
++        activity.setContentView(frame)
++        val video = parent.descendants().filterIsInstance<VideoPanel>().single()
++        val selector = bar.getChildAt(2)
++        assertEquals("YouTube",selector.contentDescription.toString())
++        selector.performClick()
++        assertTrue(selector.isSelected)
++        assertEquals(View.VISIBLE,video.visibility)
++        assertEquals(View.GONE,radio.visibility)
++        assertFalse(video.descendants().filterIsInstance<EditText>().single().isEnabled)
++        assertTrue(video.descendants().none { it is android.webkit.WebView })
++        frame.measure(View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY),
++            View.MeasureSpec.makeMeasureSpec(1200,View.MeasureSpec.EXACTLY))
++        frame.layout(0,0,1920,1200)
++        val image = Bitmap.createBitmap(1920,1200,Bitmap.Config.ARGB_8888)
++        frame.draw(Canvas(image))
++        java.io.File("build/video13.png").outputStream().use {
++            image.compress(Bitmap.CompressFormat.PNG,100,it)
++        }
++        bar.suspendVideo()
++        bar.resumeVideo()
++        bar.getChildAt(3).performClick()
++        assertEquals(View.GONE,video.visibility)
++        assertEquals(View.VISIBLE,radio.visibility)
++        radio.control.dispose()
++    }
++
++    @Test fun destinations() {
++        assertEquals("https://m.youtube.com/",VideoSite.MOBILE.destination(""))
++        assertTrue(VideoSite.STANDARD.destination("a & b")!!.endsWith("a+%26+b"))
++        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
++            verifiedPage("https://youtu.be/abcdefghijk?t=3"))
++        for (url in listOf("https://youtube.com@evil.org","file:///tmp","https://youtu.be/x",
++            "https://youtube.com.evil.org","https://youtube.com:8080","javascript:alert(1)",
++            "https://youtube.com/redirect?q=evil","http://youtube.com")) {
++            assertNull(url, VideoSite.MOBILE.destination(url))
++        }
++    }
++
++    @Test fun authorization() {
++        val ok = VideoAccess(VideoEvidence.PARK_CONFIRMED,true,true,false)
++        assertTrue(ok.allowed)
++        assertFalse(ok.copy(evidence=VideoEvidence.UNKNOWN).allowed)
++        assertFalse(ok.copy(visible=false).allowed)
++        assertFalse(ok.copy(webAvailable=false).allowed)
++        assertFalse(ok.copy(radioActive=true).allowed)
++    }
++}
