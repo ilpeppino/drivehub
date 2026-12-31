@@ -6,4 +6,4 @@ Keep a horizontal bar across owned screens. Left to right, five accessible icon-
 
 Use tablet GPS speed, integrated trip distance, heading, altitude and accuracy, accelerometer, gyroscope, ambient light, trip duration and average speed. Display unavailable readings explicitly. Operate locally without paid services. Internet content needs connectivity. Phone Android Auto remains an existing phone prerequisite.
 
-Video requires affirmative reliable parking evidence and continuous enforcement. Zero speed, manual confirmation alone, stale readings and uncertainty cannot enable video. Investigate tablet Bluetooth separately while parked.
+Video playback on the tablet YouTube screen is always allowed for development purposes, independently of video evidence, parking state or speed. Active radio still restricts playback to discovery. This development override is not a production or driving-safety control. Investigate tablet Bluetooth separately while parked.

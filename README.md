@@ -1,4 +1,12 @@
-# DriveHub · 0.0.12 tablet radio
+# DriveHub · 0.0.14 development video
+
+[0.0.14 development video override and tests](docs/video/014/REPORT.md)
+
+The owner authorized the tablet YouTube screen to always allow playback for development purposes, independently of video evidence. Active radio still restricts playback to discovery. This is not a production or driving-safety control.
+
+[0.0.13R accepted YouTube bench baseline](docs/video/013r/REPORT.md)
+
+## Earlier baseline · 0.0.12 tablet radio
 
 [Install, architecture and parked validation](docs/radio/0.0.12/VALIDATION.md) · [Screens](docs/radio/0.0.12/SCREENS.md) · [Automated evidence](docs/radio/0.0.12/TESTS.md)
 

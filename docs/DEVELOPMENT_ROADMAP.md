@@ -10,7 +10,7 @@
 6. 0.0.7 — [toolbar and projection checks passed](TOOLBAR_PROTOTYPE.md).
 7. 0.0.8 — [20/20 panel switches passed](TOOLBAR_PROTOTYPE.md#008--panel-continuity-passed).
 8. 0.0.9 — [validation on hold](VALIDATION_0.0.9.md). Primary guidance passed. Candidate hardware and regression checks pending.
-9. Subsequent independent gates cover media, sensors, optional phone control and parked audio in turn. Video remains blocked pending safety evidence.
+9. Subsequent independent gates cover media, sensors, optional phone control and parked audio in turn. Video remained blocked pending safety evidence until the 0.0.14 development override below.
 
 Commit and tag each accepted result with its test evidence.
 
@@ -29,4 +29,8 @@ Owner authorized implementation through 0.0.11G before combined validation. C tr
 
 ## 0.0.12 · Internet Radio
 
-The owner authorized tablet-local playback, superseding the earlier companion approach. The owner accepted tablet playback on 31 December 2026 after selecting This tablet. The installed build 136 matched the recorded APK hash. See [installation and physical matrix](radio/0.0.12/VALIDATION.md). Accepted tag v0.0.12. Vehicle audio and sustained projection checks remain open. Preserve the accepted sensor baseline and video gate. YouTube stays on hold.
+The owner authorized tablet-local playback, superseding the earlier companion approach. The owner accepted tablet playback on 31 December 2026 after selecting This tablet. The installed build 136 matched the recorded APK hash. See [installation and physical matrix](radio/0.0.12/VALIDATION.md). Accepted tag v0.0.12. Vehicle audio and sustained projection checks remain open. Preserve the accepted sensor baseline. YouTube stays on hold until the 0.0.14 development override below.
+
+## 0.0.14 · Development video override
+
+The owner authorized the tablet YouTube screen to always allow playback for development purposes, independently of `VideoEvidence`, parking state or speed. Active radio still restricts playback to discovery. This supersedes the earlier video gate and YouTube hold for development; it is not a production or driving-safety approval. See [report](video/014/REPORT.md). Accepted tag v0.0.14.

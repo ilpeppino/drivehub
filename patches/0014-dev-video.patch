@@ -1,0 +1,122 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -96,8 +96,8 @@
+         applicationId = "dev.drivehub"
+         minSdk = 23
+         targetSdk = 36
+-        versionCode = 137
+-        versionName = "0.0.13"
++        versionCode = 138
++        versionName = "0.0.14"
+         setProperty("archivesBaseName", "${applicationId}_${versionName}")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         multiDexEnabled = true
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -51,13 +51,12 @@
+     val mode: VideoMode
+         get() = when {
+             !visible || !webAvailable -> VideoMode.INACTIVE
+-            evidence == VideoEvidence.UNKNOWN || radioActive -> VideoMode.DISCOVERY
++            radioActive -> VideoMode.DISCOVERY
+             else -> VideoMode.PLAYBACK
+         }
+ 
+     val allowed get() = mode == VideoMode.PLAYBACK
+     val reason get() = when {
+-        evidence == VideoEvidence.UNKNOWN -> "Video locked"
+         !visible -> "Screen inactive"
+         !webAvailable -> "WebView unavailable"
+         radioActive -> "Stop radio to continue"
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -109,7 +109,7 @@
+     @Test fun authorization() {
+         val ok = VideoAccess(VideoEvidence.PARK_CONFIRMED,true,true,false)
+         assertTrue(ok.allowed)
+-        assertFalse(ok.copy(evidence=VideoEvidence.UNKNOWN).allowed)
++        for (evidence in VideoEvidence.values()) assertTrue(ok.copy(evidence=evidence).allowed)
+         assertFalse(ok.copy(visible=false).allowed)
+         assertFalse(ok.copy(webAvailable=false).allowed)
+         assertFalse(ok.copy(radioActive=true).allowed)
+@@ -154,13 +154,12 @@
+                 val access = VideoAccess(evidence, visible, web, radio)
+                 val expected = when {
+                     !visible || !web -> VideoMode.INACTIVE
+-                    radio || evidence == VideoEvidence.UNKNOWN -> VideoMode.DISCOVERY
++                    radio -> VideoMode.DISCOVERY
+                     else -> VideoMode.PLAYBACK
+                 }
+                 assertEquals(access.toString(), expected, access.mode)
+                 assertEquals(access.allowed, access.mode == VideoMode.PLAYBACK)
+                 assertEquals(when {
+-                    evidence == VideoEvidence.UNKNOWN -> "Video locked"
+                     !visible -> "Screen inactive"
+                     !web -> "WebView unavailable"
+                     radio -> "Stop radio to continue"
+@@ -169,7 +168,7 @@
+             }
+     }
+ 
+-    @Test fun evidenceRadioAndLifecycle() {
++    @Test fun radioAndLifecycleWithAnyEvidence() {
+         val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
+         var parked = true
+         var radio = false
+@@ -206,31 +205,33 @@
+         repeat(5) {
+             parked = false
+             panel.refresh()
+-            checkMode(VideoMode.DISCOVERY)
++            checkMode(VideoMode.PLAYBACK)
++            assertSame(safe, browser())
+             parked = true
+             panel.refresh()
+             checkMode(VideoMode.PLAYBACK)
++            assertSame(safe, browser())
+         }
+         panel.visibility = View.GONE
+         checkMode(VideoMode.INACTIVE)
+         parked = false
+         panel.visibility = View.VISIBLE
+-        checkMode(VideoMode.DISCOVERY)
++        checkMode(VideoMode.PLAYBACK)
+         panel.dispatchWindowFocusChanged(false)
+         checkMode(VideoMode.INACTIVE)
+         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+         panel.dispatchWindowFocusChanged(true)
+-        checkMode(VideoMode.DISCOVERY)
++        checkMode(VideoMode.PLAYBACK)
+         panel.leave()
+         panel.leave()
+         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+         checkMode(VideoMode.INACTIVE)
+     }
+ 
+-    @Test fun resultsSurviveRevocationAndLateCallbacks() {
++    @Test fun resultsSurviveRadioTransitionAndLateCallbacks() {
+         val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
+-        var parked = true
+-        val panel = VideoPanel(controller.get(), { false }, PlaybackAuthorization(parked = { parked }))
++        var radio = false
++        val panel = VideoPanel(controller.get(), { radio }, PlaybackAuthorization(parked = { false }))
+         controller.get().setContentView(panel)
+         panel.dispatchWindowVisibilityChanged(View.VISIBLE)
+         panel.dispatchWindowFocusChanged(true)
+@@ -252,14 +253,14 @@
+         assertEquals(results, first.url)
+         first.loadUrl(watch)
+         client.doUpdateVisitedHistory(first, watch, false)
+-        parked = false
++        radio = true
+         panel.refresh()
+         val replacement = web()
+         assertNotSame(first, replacement)
+         assertEquals(results, replacement.url)
+         client.doUpdateVisitedHistory(first, watch, false)
+         client.onPageFinished(first, watch)
+-        parked = true
++        radio = false
+         panel.refresh()
+         assertSame(replacement, web())
+         assertEquals(results, replacement.url)
