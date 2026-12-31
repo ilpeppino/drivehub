@@ -1,0 +1,85 @@
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -66,15 +66,18 @@
+         path.startsWith("/@") || path.startsWith("/channel/")
+ }
+ 
++internal enum class Placement { UNVERIFIED, DRIVER_VISIBLE, SHIELDED_PASSENGER }
++
+ internal class PlaybackAuthorization(
+-    private val passengerDisplay: (android.view.Display) -> Boolean = { false },
++    private val placement: (android.view.Display) -> Placement = { Placement.UNVERIFIED },
+     private val parked: () -> Boolean = { false }
+ ) {
+     fun evidence(view: android.view.View): VideoEvidence {
+         val display = view.display ?: return VideoEvidence.UNKNOWN
++        if (!display.isValid) return VideoEvidence.UNKNOWN
+         return when {
+-            display.displayId != android.view.Display.DEFAULT_DISPLAY &&
+-                display.isValid && passengerDisplay(display) -> VideoEvidence.ISOLATED_PASSENGER
++            BenchSession.active(display) -> VideoEvidence.NON_VEHICLE
++            placement(display) == Placement.SHIELDED_PASSENGER -> VideoEvidence.ISOLATED_PASSENGER
+             parked() -> VideoEvidence.PARK_CONFIRMED
+             else -> VideoEvidence.UNKNOWN
+         }
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -19,6 +19,11 @@
+         setBackgroundColor(0xff101820.toInt())
+     }
+ 
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        authorization.evidence(this)
++    }
++
+     fun enter() {
+         active = true
+         if (session != null) return
+--- /dev/null
++++ b/app/src/release/java/com/andrerinas/openheadunit/aap/BenchSession.kt
+@@ -0,0 +1,5 @@
++package com.andrerinas.openheadunit.aap
++
++internal object BenchSession {
++    fun active(display: android.view.Display) = false
++}
+--- /dev/null
++++ b/app/src/debug/java/com/andrerinas/openheadunit/aap/BenchSession.kt
+@@ -0,0 +1,36 @@
++package com.andrerinas.openheadunit.aap
++
++import android.os.SystemClock
++import android.view.Display
++import java.net.Socket
++import java.util.concurrent.atomic.AtomicBoolean
++
++// Ephemeral ADB reverse heartbeat. No persisted grant or user-facing override.
++internal object BenchSession {
++    private val pending = AtomicBoolean()
++    @Volatile private var expires = 0L
++
++    fun active(display: Display): Boolean {
++        if (display.displayId != Display.DEFAULT_DISPLAY) return false
++        if (android.os.Build.FINGERPRINT != "robolectric" && pending.compareAndSet(false, true)) {
++            kotlin.concurrent.thread {
++                try {
++                    Socket().use {
++                        it.connect(java.net.InetSocketAddress("127.0.0.1", 39183), 300)
++                        it.soTimeout = 400
++                        val reader = it.getInputStream().bufferedReader()
++                        while (reader.readLine() == "bench013-A8-738cd91e") {
++                            expires = SystemClock.elapsedRealtime() + 600
++                        }
++                    }
++                } catch (_: java.io.IOException) {
++                    // Host lost
++                } finally {
++                    expires = 0
++                    pending.set(false)
++                }
++            }
++        }
++        return SystemClock.elapsedRealtime() < expires
++    }
++}

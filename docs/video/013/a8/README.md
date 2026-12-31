@@ -1,0 +1,11 @@
+# 0.0.13 integrated A8 bench checkpoint
+
+Apply patches/0013-a8.patch after 2ef0b1f in the derivative. Reverse with git apply -R from the derivative using the absolute patch path. Reverse dry run passed. REPORT.md focused selection, offline GithubDebug, 82 passed after excluding Robolectric from socket startup. Existing D8 navigation warnings. No full suite or release build.
+
+VideoPanel.enter latched discovery on unknown evidence or active radio. VideoWeb then blocked watch navigation. The old policy required a non-default display AND a trusted passenger predicate, with Park as fallback. Both predicates defaulted false. VideoPolicy now validates display identity and validity, then accepts independent monitored shielded passenger placement on any display or trusted Park. Speed supplies neither. No mount evidence exists on this A8. A fixed shielded mount verified outside driver sight lines needs a trusted continuous attachment and orientation interlock bound to this display, revoking on removal, rotation or signal loss.
+
+Debug BenchSession warms on attach. On a confirmed stationary off-vehicle bench only, run python3 host.py and adb reverse tcp:39183 tcp:39183 before launching the integrated debug app. Reenter YouTube if already browsing. The loopback heartbeat is a development fixture reproducible by local software, never placement proof. Release BenchSession always denies bench evidence. Stop host and remove forwarding with adb reverse --remove tcp:39183. VideoWeb checks every 200 ms. The lease lasts 600 ms. Switching away closes the player.
+
+Physical integrated YouTube with toolbar, search and live results. stream and stream2 show 1 and 7 seconds, full shows 12, pause held 17, resume reached 18, double tap advanced to 32. Owner confirmed audible video. Back dismissed fullscreen then restored query and thumbnails. Radio played, blocked selection, stopped, then playback resumed on reselection. Removing heartbeat stopped active video. Prior APK restored and hash verified. No projection performance or configured resolution measurement.
+
+Rollback on bench with projection stopped using adb install --no-incremental -r upstream/integration013.apk from repository root. See SHA256SUMS.
