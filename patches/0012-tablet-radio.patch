@@ -1,0 +1,1345 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index fe04e48..0bae808 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -94,10 +94,10 @@ android {
+         // changed to Open Headunit. The code package and namespace stay openheadunit, so the
+         // applicationId deliberately differs from the namespace, like com.google.talk for Hangouts.
+         applicationId = "dev.drivehub"
+-        minSdk = 16
++        minSdk = 23
+         targetSdk = 36
+-        versionCode = 134
+-        versionName = "4.2.3"
++        versionCode = 136
++        versionName = "0.0.12"
+         setProperty("archivesBaseName", "${applicationId}_${versionName}")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         multiDexEnabled = true
+@@ -119,7 +119,7 @@ android {
+     productFlavors {
+         create("playstore") {
+             dimension = "distribution"
+-            minSdk = 21
++            minSdk = 23
+         }
+         create("github") {
+             dimension = "distribution"
+@@ -268,6 +268,12 @@ android {
+ }
+ 
+ dependencies {
++    // Tablet-local live audio, media controls, playlists and HTTPS transport.
++    implementation("androidx.media3:media3-session:1.8.0")
++    implementation("androidx.media3:media3-exoplayer:1.8.0")
++    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
++    implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
++
+     // Conscrypt (Flavor specific: 2.6.1 for Playstore 16KB alignment; 2.5.3 for Github minSdk 16)
+     "playstoreImplementation"("org.conscrypt:conscrypt-android:2.6.1")
+     "githubImplementation"("org.conscrypt:conscrypt-android:2.5.3")
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index 8f9724c..e7a8855 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -21,7 +21,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         AUTO(R.drawable.ic_sym_navigation, "Android Auto", ""),
+         VLC(R.drawable.ic_play, "VLC on phone", "VLC  ·  Midnight Drive"),
+         VIDEO(R.drawable.ic_sym_videocam, "YouTube unavailable", ""),
+-        RADIO(R.drawable.ic_sym_wifi, "Internet radio on phone", "Radio  ·  Jazz FM"),
++        RADIO(R.drawable.ic_drive_radio, "Internet radio", ""),
+         SENSORS(R.drawable.ic_graphic_eq, "Tablet sensors", "72 km/h    ·    18.4 km    ·    42 m")
+     }
+ 
+@@ -34,6 +34,22 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
+     private lateinit var sensors: View
++    private lateinit var radio: RadioPanel
++    private val controls = LinearLayout(context)
++    private val control = RadioControl(context) {
++        if (current == Tab.RADIO) radio.render()
++        renderContext()
++    }
++
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        control.attach()
++    }
++
++    override fun onDetachedFromWindow() {
++        control.dispose()
++        super.onDetachedFromWindow()
++    }
+     var onProjectionRequested: (() -> Unit)? = null
+     fun showSensors() { select(Tab.SENSORS) }
+     private var current = Tab.AUTO
+@@ -46,6 +62,9 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         sensors = SensorDashboard(context).apply { visibility = View.GONE }
+         (panel.parent as android.widget.FrameLayout).addView(sensors,
+             android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
++        radio = RadioPanel(context,control).apply { visibility = View.GONE }
++        (panel.parent as android.widget.FrameLayout).addView(radio,
++            android.widget.FrameLayout.LayoutParams(-1,-1))
+         orientation = HORIZONTAL
+         layoutDirection = View.LAYOUT_DIRECTION_LTR
+         gravity = Gravity.CENTER_VERTICAL
+@@ -92,6 +111,18 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+             addView(contextLine, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+         }
+         addView(guidanceRow, LayoutParams(0, dp(48), 1f))
++        listOf("◀|", "Stop", "|▶").forEachIndexed { index, title ->
++            controls.addView(TextView(context).apply {
++                text = title
++                contentDescription = listOf("Previous favorite","Stop radio","Next favorite")[index]
++                setTextColor(Color.WHITE)
++                gravity = Gravity.CENTER
++                textSize = 17f
++                setOnClickListener { if(index==1) control.stop() else control.step(index-1) }
++            },LayoutParams(dp(54),dp(48)))
++        }
++        addView(controls)
++        contextLine.setOnClickListener { if(controls.visibility==VISIBLE) select(Tab.RADIO) }
+         select(Tab.AUTO)
+     }
+ 
+@@ -116,7 +147,9 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         }
+         renderContext()
+         panel.text = "Demo\n" + tab.sample
+-        panel.visibility = if (showingPanel && tab != Tab.SENSORS) View.VISIBLE else View.GONE
++        panel.visibility = if (showingPanel && tab != Tab.SENSORS && tab != Tab.RADIO) View.VISIBLE else View.GONE
++        radio.visibility = if(tab==Tab.RADIO) VISIBLE else GONE
++        if(tab==Tab.RADIO) radio.render()
+         sensors.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
+     }
+ 
+@@ -154,7 +187,15 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         thenLabel.visibility = following.visibility
+         if (second == null) following.setImageDrawable(null)
+         else following.setImageResource(maneuverDrawable(second))
++        val onRadio = !showingPanel && control.playing
++        controls.visibility = if(onRadio) VISIBLE else GONE
++        contextLine.isClickable = onRadio
++        contextLine.maxWidth = if(onRadio) dp(384) else Int.MAX_VALUE
++        if(onRadio) {
++            listOf(turn,stepDistance,following,thenLabel).forEach { it.visibility=GONE }
++        }
+         contextLine.text = when {
++            onRadio -> listOf(control.current.field("name"),control.live.field("track")).filter { it.isNotBlank() }.joinToString("  ·  ")
+             !showingPanel && guidance == null -> mediaText.ifBlank { context.getString(R.string.drivehub_no_media) }
+             line.icon == null && line.distance == null && line.text.isBlank() -> context.getString(R.string.drivehub_no_guidance)
+             else -> line.text
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioArt.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioArt.kt
+new file mode 100644
+index 0000000..0477b31
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioArt.kt
+@@ -0,0 +1,68 @@
++package com.andrerinas.openheadunit.aap
++
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.graphics.drawable.BitmapDrawable
++import android.util.LruCache
++import android.widget.TextView
++import okhttp3.Request
++import java.lang.ref.WeakReference
++import java.util.concurrent.TimeUnit
++
++/** Small HTTPS logos only. Decode away from the projection thread and keep at most 2 MiB. */
++internal object RadioArt {
++    private val cache=object:LruCache<String,Bitmap>(2*1024*1024) {
++        override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
++    }
++    private val executor=java.util.concurrent.Executors.newFixedThreadPool(2)
++    private val waiting=mutableMapOf<String,MutableList<WeakReference<TextView>>>()
++    private val failures=LruCache<String,Long>(64)
++    private val http by lazy { radioHttp.newBuilder().callTimeout(5,TimeUnit.SECONDS).build() }
++    private val main=android.os.Handler(android.os.Looper.getMainLooper())
++
++    fun bind(view:TextView,url:String) {
++        if(!safeStream(url)) return
++        view.tag=url
++        cache.get(url)?.let { show(view,it); return }
++        if((failures.get(url) ?: 0L)>android.os.SystemClock.elapsedRealtime()) return
++        waiting[url]?.let { it.add(WeakReference(view)); return }
++        if(waiting.size>=24) return
++        waiting[url]=mutableListOf(WeakReference(view))
++        executor.execute {
++            val bitmap=runCatching { fetch(url) }.getOrNull()
++            main.post {
++                val targets=waiting.remove(url).orEmpty()
++                if(bitmap==null) failures.put(url,android.os.SystemClock.elapsedRealtime()+300000L)
++                else {
++                    cache.put(url,bitmap)
++                    targets.mapNotNull { it.get() }.filter { it.tag==url }.forEach { show(it,bitmap) }
++                }
++            }
++        }
++    }
++
++    private fun show(view:TextView,bitmap:Bitmap) {
++        view.text=""
++        view.background=BitmapDrawable(view.resources,bitmap).apply { gravity=android.view.Gravity.CENTER }
++    }
++
++    private fun fetch(url:String):Bitmap {
++        val request=Request.Builder().url(url).header("Accept","image/png,image/jpeg,image/webp").build()
++        val data=http.newCall(request).execute().use {
++            check(it.isSuccessful)
++            val source=it.body!!.source()
++            check(!source.request(262145))
++            source.readByteArray()
++        }
++        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
++        BitmapFactory.decodeByteArray(data,0,data.size,bounds)
++        check(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
++        check(bounds.outMimeType in listOf("image/jpeg","image/png","image/webp"))
++        val options=BitmapFactory.Options().apply {
++            while(maxOf(bounds.outHeight,bounds.outWidth)/inSampleSize.coerceAtLeast(1)>192) {
++                inSampleSize=inSampleSize.coerceAtLeast(1)*2
++            }
++        }
++        return requireNotNull(BitmapFactory.decodeByteArray(data,0,data.size,options))
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt
+new file mode 100644
+index 0000000..a8d2e9b
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioControl.kt
+@@ -0,0 +1,152 @@
++package com.andrerinas.openheadunit.aap
++
++import androidx.core.content.ContextCompat
++import android.content.*
++import android.os.*
++import org.json.*
++import java.util.concurrent.Future
++import java.util.UUID
++import java.util.concurrent.Executors
++
++internal typealias Station = JSONObject
++
++internal fun Station.field(key:String)=optString(key,"")
++internal val Station.id get()=field("id")
++internal fun JSONArray.stations()=(0 until length()).mapNotNull { optJSONObject(it) }.toMutableList()
++internal fun safeStream(value:String)=runCatching {
++    val uri=java.net.URI(value)
++    uri.scheme=="https" && uri.host!=null && uri.userInfo==null && uri.port in listOf(-1,443) &&
++        value.length<=900 && !value.contains('\\')
++}.getOrDefault(false)
++
++internal class RadioControl(private val context:Context, val changed:()->Unit) {
++    val prefs=context.getSharedPreferences("radio12",0)
++    private fun read(key:String)=JSONArray(prefs.getString(key,"[]") ?: "[]").stations()
++    val favorites=read("favorites")
++    val recent=read("recent")
++    val custom=read("custom")
++    var selected=JSONObject(prefs.getString("last","{}") ?: "{}")
++    var live=JSONObject()
++    val playing get()=live.field("state")=="Playing"
++    val active get()=live.field("state") in listOf("Playing","Connecting","Reconnecting","Buffering","Interrupted")
++    val current get()=live.optJSONObject("station") ?: JSONObject()
++    private val main=Handler(Looper.getMainLooper())
++    private val directory=RadioDirectory()
++    private val worker=Executors.newFixedThreadPool(1) as java.util.concurrent.ThreadPoolExecutor
++    private var request:Future<*>?=null
++    private val observer:(JSONObject)->Unit={ receive(it) }
++    fun attach() {
++        RadioService.observers.add(observer)
++        receive(RadioService.snapshot)
++    }
++    private var query=""
++    var results=listOf<Station>()
++    var message=""
++    var more=false
++    var offset=0
++    var field=prefs.getString("filter","name")!!
++    var term=""
++
++
++
++    fun save() {
++        prefs.edit().putString("favorites",JSONArray(favorites).toString())
++            .putString("recent",JSONArray(recent).toString())
++            .putString("custom",JSONArray(custom).toString())
++            .putString("last",selected.toString()).putString("filter",field).apply()
++        changed()
++    }
++
++    fun toggle(s:Station) {
++        if(!favorites.removeAll { it.id==s.id }) favorites.add(s)
++        save()
++    }
++
++    fun step(delta:Int) {
++        if(favorites.isEmpty()) return
++        val index=favorites.indexOfFirst { it.id==(if(active) current else selected).id }
++        play(favorites[if(index<0) (if(delta>0) 0 else favorites.lastIndex)
++            else (index+delta+favorites.size)%favorites.size])
++    }
++
++    fun play(s:Station) {
++        if(!safeStream(s.field("url"))) {
++            live=JSONObject().put("state","Error").put("error","Invalid HTTPS address")
++            changed()
++            return
++        }
++        selected=s
++        save()
++        val intent=Intent(context,RadioService::class.java).putExtra("station",s.toString())
++        runCatching { ContextCompat.startForegroundService(context,intent) }.onFailure {
++            live=JSONObject().put("state","Error").put("error","Open DriveHub to play")
++            changed()
++        }
++    }
++
++    fun stop() { RadioService.stopPlayback() }
++
++    fun search(page:Int=0) {
++        request?.cancel(true)
++        worker.queue.clear()
++        directory.cancel()
++        offset=page
++        query=UUID.randomUUID().toString()
++        results=emptyList()
++        more=false
++        val key="$field:$term:$page"
++        val cached=runCatching { JSONObject(prefs.getString("cache","{}") ?: "{}") }.getOrNull()
++        if(cached?.field("key")==key && System.currentTimeMillis()-cached.optLong("time") in 0..900000L) {
++            results=cached.optJSONArray("rows")?.stations().orEmpty().filter { safeStream(it.field("url")) }
++            more=cached.optBoolean("more")
++            message=if(results.isEmpty()) "No secure results" else "Cached"
++        } else {
++            message="Searching…"
++            val token=query
++            val args=JSONObject().put("field",field).put("term",term).put("offset",page)
++            request=worker.submit {
++                val response=runCatching { directory.search(args) }.getOrElse { JSONObject().put("failed",true) }
++                if(!Thread.currentThread().isInterrupted) main.post {
++                    if(query==token && args.field("field")==field && args.field("term")==term) {
++                        receive(response.put("query",token))
++                    }
++                }
++            }
++        }
++        changed()
++    }
++
++    private fun receive(data:JSONObject) {
++        if(data.has("query")) {
++            if(data.field("query")!=query) return
++            results=data.optJSONArray("rows")?.stations().orEmpty().filter { safeStream(it.field("url")) }
++            more=data.optBoolean("more")
++            message=when {
++                data.optBoolean("failed") -> "Directory unavailable"
++                results.isEmpty() -> "No secure results"
++                else -> ""
++            }
++            if(!data.optBoolean("failed")) {
++                data.put("key","$field:$term:$offset").put("time",System.currentTimeMillis())
++                prefs.edit().putString("cache",data.toString()).apply()
++            }
++        } else {
++            live=data
++            if(playing) {
++                recent.clear()
++                recent.addAll(read("recent"))
++                selected=current
++            }
++        }
++        changed()
++    }
++
++
++    fun dispose() {
++        RadioService.observers.remove(observer)
++        query=""
++        directory.cancel()
++        worker.shutdownNow()
++        main.removeCallbacksAndMessages(null)
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDiagnostics.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDiagnostics.kt
+new file mode 100644
+index 0000000..47c39d0
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDiagnostics.kt
+@@ -0,0 +1,53 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++import okhttp3.*
++import java.io.IOException
++import java.util.concurrent.TimeUnit
++
++/** User-initiated probe. No station URL, local address or device name is sent. */
++internal object RadioDiagnostics {
++    fun network(context:Context):String {
++        val manager=context.getSystemService(ConnectivityManager::class.java)
++        val caps=manager.getNetworkCapabilities(manager.activeNetwork) ?: return "No default network"
++        val kind=when {
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth PAN"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet / USB"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
++            else -> "Android"
++        }
++        val state=if(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "validated" else "unverified"
++        return "Default route · $kind · $state"
++    }
++
++    fun probe(done:(String)->Unit):Call {
++        val client=radioHttp.newBuilder().callTimeout(10,TimeUnit.SECONDS).followRedirects(false).build()
++        val request=Request.Builder().url("https://all.api.radio-browser.info/json/servers")
++            .header("User-Agent","DriveHub/0.0.12").build()
++        return client.newCall(request).also { call ->
++            call.enqueue(object:Callback {
++                override fun onFailure(call:Call,e:IOException) {
++                    done(when(e) {
++                        is java.net.UnknownHostException -> "DNS unavailable"
++                        is javax.net.ssl.SSLException -> "TLS validation failed"
++                        is java.io.InterruptedIOException -> "Connection timed out"
++                        else -> "HTTPS unavailable"
++                    })
++                }
++                override fun onResponse(call:Call,response:Response) {
++                    response.use {
++                        val ok=runCatching {
++                            val source=it.body!!.source()
++                            it.isSuccessful && !source.request(65537) && org.json.JSONArray(source.readUtf8()).length()>0
++                        }.getOrDefault(false)
++                        done(if(ok) "DNS and HTTPS succeeded · directory responded" else "HTTP ${it.code} · invalid server list")
++                    }
++                }
++            })
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDirectory.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDirectory.kt
+new file mode 100644
+index 0000000..98c0f73
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioDirectory.kt
+@@ -0,0 +1,68 @@
++package com.andrerinas.openheadunit.aap
++
++import android.net.Uri
++import org.json.*
++import java.net.*
++import java.util.concurrent.TimeUnit
++import okhttp3.*
++
++/** Only fixed directory endpoints. Never dereference a result here. */
++internal class RadioDirectory(private val client:OkHttpClient=radioHttp) {
++    private val http=client.newBuilder().dispatcher(Dispatcher()).callTimeout(9,TimeUnit.SECONDS)
++        .followRedirects(false).build()
++    fun cancel() { http.dispatcher.cancelAll() }
++    private var mirrors=listOf<String>()
++    private var expires=0L
++    private fun get(host:String,path:String):String {
++        val request=Request.Builder().url("https://$host/json/$path")
++            .header("User-Agent","DriveHub/0.0.12").build()
++        return http.newCall(request).execute().use {
++            check(it.isSuccessful)
++            val bytes=it.body!!.source()
++            check(!bytes.request(1048577))
++            bytes.readUtf8()
++        }
++    }
++
++    private fun request(path:String):String {
++        val base="all.api.radio-browser.info"
++        if(System.currentTimeMillis()>expires) {
++            val servers=runCatching { JSONArray(get(base,"servers")) }.getOrNull()
++            mirrors=(0 until (servers?.length() ?: 0)).map { servers!!.getJSONObject(it).optString("name") }
++                .filter { it.matches(Regex("[a-z0-9-]+[.]api[.]radio-browser[.]info")) }.distinct().shuffled()
++            expires=System.currentTimeMillis()+3600000
++        }
++        for(host in mirrors.take(2)+base) {
++            if(Thread.currentThread().isInterrupted) throw InterruptedException()
++            runCatching { get(host,path) }.getOrNull()?.let { return it }
++        }
++        error("Unavailable")
++    }
++
++    fun click(id:String) {
++        if(id.matches(Regex("[0-9a-f-]{36}"))) request("url/$id")
++    }
++
++    fun search(query:JSONObject):JSONObject {
++        val field=query.getString("field")
++        require(field in listOf("name","country","language","tag"))
++        val term=Uri.encode(query.getString("term").take(80))
++        val offset=query.getInt("offset").coerceIn(0,10000)
++        val rows=JSONArray(request("stations/search?$field=$term&hidebroken=true&order=clickcount&reverse=true&limit=16&offset=$offset"))
++        val result=JSONArray()
++        for(i in 0 until rows.length()) {
++            val row=rows.optJSONObject(i) ?: continue
++            val url=listOf(row.optString("url_resolved"),row.optString("url")).firstOrNull {
++                safeStream(it) && it.none(Char::isISOControl)
++            } ?: continue
++            val name=row.optString("name").trim().take(80)
++            val id=row.optString("stationuuid")
++            if(name.isBlank() || !id.matches(Regex("[0-9a-f-]{36}"))) continue
++            result.put(JSONObject().put("id",id).put("name",name).put("url",url)
++                .put("country",row.optString("country").take(32)).put("genre",row.optString("tags").take(44))
++                .put("art",row.optString("favicon").take(200)).put("codec",row.optString("codec").take(12))
++                .put("kb",row.optInt("bitrate")).put("hls",row.optInt("hls")==1))
++        }
++        return JSONObject().put("rows",result).put("more",rows.length()==16)
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioNetwork.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioNetwork.kt
+new file mode 100644
+index 0000000..50f5376
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioNetwork.kt
+@@ -0,0 +1,47 @@
++package com.andrerinas.openheadunit.aap
++
++import okhttp3.Dns
++import okhttp3.OkHttpClient
++import java.io.IOException
++import java.net.*
++import java.util.concurrent.TimeUnit
++
++internal fun publicRadioAddress(address: InetAddress): Boolean {
++    if (address.isLoopbackAddress || address.isAnyLocalAddress || address.isMulticastAddress ||
++        address.isLinkLocalAddress || address.isSiteLocalAddress) return false
++    val bytes = address.address
++    val first = bytes[0].toInt() and 255
++    val second = bytes[1].toInt() and 255
++    if (address is Inet6Address) {
++        // Global unicast only. Exclude transition mechanisms that embed an IPv4 destination.
++        return (first and 224) == 32 && !(first == 32 && second == 2) &&
++            !(first == 32 && second == 1 && bytes[2].toInt() == 0 && bytes[3].toInt() == 0)
++    }
++    return first in 1..223 && !(first == 100 && second in 64..127) &&
++        !(first == 198 && second in 18..19) && !(first == 192 && second == 0)
++}
++
++// Default Android internet route only. Check each resolution and every HTTPS redirect / HLS segment.
++internal val radioHttp by lazy {
++    OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
++        .connectTimeout(8,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS)
++        .followSslRedirects(false)
++        .dns(object:Dns {
++            override fun lookup(hostname:String):List<InetAddress> {
++                val addresses=InetAddress.getAllByName(hostname).toList()
++                if(addresses.isEmpty() || !addresses.all(::publicRadioAddress)) throw UnknownHostException()
++                return addresses
++            }
++        }).addNetworkInterceptor { chain ->
++            val url=chain.request().url
++            if(!url.isHttps || url.port!=443 || url.username.isNotBlank() || url.password.isNotBlank())
++                throw IOException("Restricted radio address")
++            chain.proceed(chain.request())
++        }.build()
++}
++
++internal fun retryDelay(attempt:Int,status:Int?,code:Int):Long? {
++    if(attempt !in 0..3) return null
++    val temporary=status?.let { it in 500..599 || it==408 || it==429 } ?: (code in 2000..2002)
++    return if(temporary) 2000L shl attempt else null
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt
+new file mode 100644
+index 0000000..e796a54
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioPanel.kt
+@@ -0,0 +1,316 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.*
++
++import android.content.*
++import android.graphics.*
++import android.graphics.drawable.GradientDrawable
++import android.view.*
++import android.widget.*
++import android.text.TextUtils
++import org.json.JSONObject
++import java.util.UUID
++
++internal class RadioPanel(ctx:Context, val control:RadioControl):LinearLayout(ctx) {
++    private fun dialogBuilder()=AlertDialog.Builder(context,
++        if(night) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert)
++    private val tabs=listOf("Favorites","Browse","Recent")
++    private var page=0
++    private var night=true
++    private val ink get()=if(night) 0xffedf4fa.toInt() else 0xff152e3b.toInt()
++    private val muted get()=if(night) 0xffa3b9c9.toInt() else 0xff465f71.toInt()
++    private val card get()=if(night) 0xff1a2834.toInt() else Color.WHITE
++    private val ice get()=if(night) 0xff95dafa.toInt() else 0xff006086.toInt()
++    private val accent get()=if(night) 0xff20485c.toInt() else 0xffc7ebfc.toInt()
++    private val list=ScrollView(ctx)
++    private val search=EditText(ctx).apply {
++        isSingleLine=true
++        hint="Search while parked"
++        setText(control.term)
++        imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
++        setOnEditorActionListener { _,_,_ -> removeCallbacks(debounce); control.search(); true }
++        addTextChangedListener(object:android.text.TextWatcher {
++            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
++            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
++            override fun afterTextChanged(s:android.text.Editable?) {
++                control.term=s.toString().trim()
++                removeCallbacks(debounce)
++                postDelayed(debounce,600)
++            }
++        })
++    }
++    private val debounce=Runnable { if(page==1 && isShown) control.search() }
++    private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
++    private fun surface(color:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(14).toFloat() }
++    private fun row(vertical:Boolean=false)=LinearLayout(context).apply {
++        orientation=if(vertical) VERTICAL else HORIZONTAL
++        gravity=Gravity.CENTER_VERTICAL
++    }
++    private fun LinearLayout.cell(v:View,w:Int=0,h:Int=48,weight:Float=if(w==0) 1f else 0f) {
++        addView(v,LayoutParams(if(w<0) w else dp(w),if(h<0) h else dp(h),weight).apply { setMargins(dp(4),dp(3),dp(4),dp(3)) })
++    }
++    private fun label(value:String,size:Int=16,color:Int=ink,center:Boolean=false)=TextView(context).apply {
++        text=value
++        textSize=size.toFloat()
++        setTextColor(color)
++        gravity=Gravity.CENTER_VERTICAL or if(center) Gravity.CENTER_HORIZONTAL else Gravity.START
++        isSingleLine=true
++        ellipsize=TextUtils.TruncateAt.END
++        if(size>=20) setTypeface(null,Typeface.BOLD)
++    }
++    private fun button(value:String,chosen:Boolean=false,action:()->Unit)=label(value,17,if(chosen) ice else ink,true).apply {
++        background=surface(if(chosen) accent else card)
++        isFocusable=true
++        setOnClickListener { action() }
++    }
++    private fun Station.detail()=listOf(field("country"),field("genre")).filter { it.isNotBlank() }.joinToString("  ·  ")
++    private fun mark(s:Station)=label(s.field("name").take(3).uppercase(),21,ice,true).apply {
++        background=surface(accent)
++        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
++        if(s.id.isEmpty()) {
++            val icon=context.getDrawable(com.andrerinas.openheadunit.R.drawable.ic_drive_radio)?.mutate()
++            icon?.setTint(ice)
++            icon?.setBounds(0,0,dp(54),dp(54))
++            setCompoundDrawables(null,icon,null,null)
++            setPadding(0,dp(31),0,0)
++        } else RadioArt.bind(this,s.field("art"))
++    }
++    private fun status()=with(control) {
++        listOf(live.field("state").ifBlank { "Ready" },live.field("error"),live.field("codec"),
++            live.optInt("rate").takeIf { it>0 }?.let { "Format ${it/1000} kbps" }.orEmpty())
++            .filter { it.isNotBlank() }.joinToString("   ·   ")
++    }
++
++    private val header=row()
++    private val hero=row()
++    private val navigation=row()
++    private val filters=row()
++    private val shortcuts=row()
++    private val footer=row()
++    init {
++        orientation=VERTICAL
++        isClickable=true
++        isFocusable=true
++        setPadding(dp(20),dp(4),dp(20),dp(6))
++        cell(header,-1,48)
++        cell(hero,-1,154)
++        cell(navigation,-1)
++        cell(filters,-1)
++        cell(shortcuts,-1)
++        cell(list,-1,0,1f)
++        cell(footer,-1)
++    }
++
++    fun render()=with(control) {
++        night=context.getSharedPreferences("drivehub-appearance",0).getString("mode","night")!="day"
++        setBackgroundColor(if(night) 0xff10161c.toInt() else 0xffe6edf2.toInt())
++        header.removeAllViews()
++        header.cell(label("DRIVEHUB   /   INTERNET RADIO",15,ice))
++        header.cell(button("Tablet audio  ·  ⓘ",playing) { diagnostics() },210)
++        val station=if(active && current.id.isNotBlank()) current else selected
++        hero.removeAllViews()
++        hero.background=surface(card)
++        hero.setPadding(dp(16),0,dp(16),0)
++        hero.cell(mark(station),116,116)
++        hero.cell(row(true).apply {
++            cell(label(if(playing) "●  ON AIR" else live.field("state").uppercase().ifEmpty { "INTERNET RADIO" },14,ice),-1,24)
++            cell(label(station.field("name").ifBlank { "Choose a station" },30),-1,44)
++            cell(label(station.detail(),16,muted),-1,24)
++            cell(label(if(station.id==current.id) live.field("track") else "",18),-1,30)
++        },0,-1)
++        hero.cell(row(true).apply {
++            cell(row().apply {
++                cell(button("◀|") { step(-1) }.apply { contentDescription="Previous favorite" },68,66)
++                cell(button(if(active) "Stop" else "▶  Play",true) {
++                    if(active) stop() else if(selected.id.isEmpty()) open(1) else play(selected)
++                },110,66)
++                cell(button("|▶") { step(1) }.apply { contentDescription="Next favorite" },68,66)
++                cell(button(if(favorites.any { it.id==station.id }) "★" else "☆") {
++                    if(station.id.isNotEmpty()) toggle(station)
++                }.apply { contentDescription="Toggle favorite"; textSize=30f },62,66)
++            },-1,74)
++            cell(label("Output · ${live.field("output").ifBlank { "Android media" }}",14,muted,true),-1,26)
++        },348,124)
++        navigation.removeAllViews()
++        tabs.forEachIndexed { index,title -> navigation.cell(button(title,page==index) { open(index) }) }
++        filters.visibility=if(page==1) VISIBLE else GONE
++        shortcuts.visibility=filters.visibility
++        if(page==1) browse()
++        val stations=when(page) { 0->favorites; 1->results; else->recent }
++        val grid=row(true)
++        val columns=if(resources.configuration.screenWidthDp>=920) 4 else 3
++        stations.chunked(columns).forEach { group ->
++            val line=row()
++            for(i in 0 until columns) {
++                val s=group.getOrNull(i)
++                line.cell(if(s==null) View(context) else tile(s),0,92)
++            }
++            grid.cell(line,-1,100)
++        }
++        if(stations.isEmpty()) grid.cell(label(when(page) {
++            0->"No favorites yet. Browse stations and tap ☆ to save one."
++            1->message.ifEmpty { "Search Radio Browser or choose a shortcut" }
++            else->"Stations appear here after playback starts."
++        },18,muted,true),-1,96)
++        val scroll=list.scrollY
++        list.removeAllViews()
++        list.addView(grid)
++        list.post { list.scrollTo(0,scroll) }
++        footer.removeAllViews()
++        footer.cell(label(status(),15,muted))
++        if(page==1) {
++            if(offset>0) footer.cell(button("Back") { search(offset-16) },90)
++            if(more) footer.cell(button("More") { search(offset+16) },90)
++            footer.cell(button("+ Custom") { edit() },134)
++        }
++        if(page==2) footer.cell(button("Clear recent") { recent.clear(); save() },150)
++        footer.cell(button("Details") { diagnostics() },108)
++    }
++
++    private fun open(index:Int) {
++        page=index
++        list.scrollTo(0,0)
++        if(page!=1) search.removeCallbacks(debounce)
++        render()
++    }
++
++    private fun browse()=with(control) {
++        if(filters.childCount==0) {
++            filters.cell(search)
++            filters.cell(button("Find") { search.removeCallbacks(debounce); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(search.windowToken,0); control.search() },90)
++            filters.cell(button("My stations") { library() },140)
++        }
++        search.setTextColor(ink)
++        search.setHintTextColor(muted)
++        shortcuts.removeAllViews()
++        listOf("name","country","language","tag").forEach { key ->
++            shortcuts.cell(button(if(key=="tag") "Genre" else key.replaceFirstChar { it.uppercase() },field==key) {
++                field=key
++                save()
++                search.requestFocus()
++            },112)
++        }
++        fun choices(key:String,items:String) {
++            shortcuts.cell(button(if(key=="country") "Countries" else "Genres") {
++                val options=items.split("|").toTypedArray()
++                dialogBuilder().setTitle("Browse while parked").setItems(options) { _,i ->
++                    field=key
++                    search.setText(if(options[i]=="Worldwide") "" else options[i])
++                    search.removeCallbacks(debounce)
++                    control.search()
++                }.show()
++            })
++        }
++        choices("country","Netherlands|Italy|United Kingdom|Brazil|Germany|France|United States|Worldwide")
++        choices("tag","pop|rock|dance|classical|jazz|soul|news|talk|chillout|classic hits|world")
++    }
++
++    private fun tile(s:Station)=with(control) {
++        val on=active && current.id==s.id
++        row().apply {
++            background=surface(if(on) accent else card)
++            setPadding(dp(6),0,dp(4),0)
++            isFocusable=true
++            setOnClickListener { play(s) }
++            setOnLongClickListener { manage(s); true }
++            cell(mark(s),52,56)
++            cell(row(true).apply {
++                cell(label(s.field("name"),18,if(on) ice else ink),-1,28)
++                cell(label(s.detail(),14,muted),-1,22)
++                val quality=listOf(s.field("codec"),s.optInt("kb").takeIf { it>0 }?.let { "$it kbps listed" }.orEmpty())
++                    .filter { it.isNotEmpty() }.joinToString(" · ")
++                cell(label(if(on) live.field("state") else quality,13,ice),-1,18)
++            },0,-1)
++            if(page!=0) cell(button(if(favorites.any { it.id==s.id }) "★" else "☆") { toggle(s) }.apply {
++                contentDescription="Toggle favorite "+s.field("name"); textSize=24f
++            },48,56)
++        }
++    }
++
++    private fun manage(s:Station)=with(control) {
++        val index=favorites.indexOfFirst { it.id==s.id }
++        val actions=linkedMapOf<String,()->Unit>()
++        if(index>0) actions["Move earlier"]={ favorites.add(index-1,favorites.removeAt(index)); save() }
++        if(index>=0 && index<favorites.lastIndex) actions["Move later"]={ favorites.add(index+1,favorites.removeAt(index)); save() }
++        actions[if(index>=0) "Remove favorite" else "Add favorite"]={ toggle(s) }
++        if(custom.any { it.id==s.id }) {
++            actions["Edit"]={ edit(s) }
++            actions["Delete station"]={
++                listOf(custom,recent,favorites).forEach { it.removeAll { item->item.id==s.id } }
++                if(selected.id==s.id) selected=JSONObject()
++                if(current.id==s.id) stop()
++                save()
++            }
++        }
++        dialogBuilder().setTitle(s.field("name")).setItems(actions.keys.toTypedArray()) { _,i ->
++            actions.values.elementAt(i)()
++        }.show()
++        Unit
++    }
++
++    private fun library() {
++        val stations=control.custom
++        if(stations.isEmpty()) { edit(); return }
++        dialogBuilder().setTitle("Custom stations · select to manage")
++            .setItems(stations.map { it.field("name") }.toTypedArray()) { _,i -> manage(stations[i]) }
++            .setPositiveButton("Add") { _,_->edit() }.show()
++    }
++
++    private fun edit(old:Station=JSONObject()) {
++        val builder=dialogBuilder()
++        val box=row(true)
++        val inputs=listOf("name","url","art","country","genre").associateWith { key ->
++            EditText(builder.context).apply {
++                hint=when(key) { "url"->"HTTPS stream"; "art"->"HTTPS logo (optional)"; else->key }
++                setText(old.field(key))
++                isSingleLine=true
++                box.cell(this,-1)
++            }
++        }
++        val dialog=builder.setTitle("Custom station · while parked")
++            .setView(ScrollView(context).apply { addView(box) }).setPositiveButton("Save",null)
++            .setNegativeButton("Cancel",null).show()
++        dialog.getButton(-1).setOnClickListener {
++            val item=JSONObject().put("id",old.id.ifBlank { "local-"+UUID.randomUUID() })
++            inputs.forEach { (key,input)->item.put(key,input.text.toString().trim()) }
++            if(item.field("name").length !in 1..80) { inputs["name"]!!.error="Enter 1–80 characters"; return@setOnClickListener }
++            for(key in listOf("url","art")) {
++                if(key=="art" && item.field(key).isEmpty()) continue
++                if(!safeStream(item.field(key))) { inputs[key]!!.error="Use HTTPS on port 443"; return@setOnClickListener }
++            }
++            with(control) {
++                if(old.id.isEmpty()) custom.add(item)
++                listOf(custom,recent,favorites).forEach { items->items.replaceAll { if(it.id==item.id) item else it } }
++                selected=item
++                save()
++            }
++            dialog.dismiss()
++        }
++    }
++
++    private fun diagnostics()=with(control) {
++        val s=if(active) current else selected
++        dialogBuilder().setTitle("Tablet · Media3 / ExoPlayer")
++            .setMessage(listOf(RadioDiagnostics.network(context),if(prefs.getBoolean("low",false)) "Adaptive · prefer low" else "Adaptive · automatic",s.field("name"),status(),s.field("codec")+"  "+s.optInt("kb").takeIf { it>0 }?.let { "$it kbps listed" }.orEmpty(),
++                "Retries: "+live.optInt("retry"),"Track metadata: "+live.field("track").isNotBlank(),
++                "Output: "+live.field("output").ifEmpty { "Unknown" },"Hold a preset to reorder or remove it while parked.").joinToString("\n"))
++            .setNeutralButton("Check internet") { _,_ -> testNetwork() }
++            .setNegativeButton(if(prefs.getBoolean("low",false)) "Auto" else "Low data") { _,_ ->
++                val value=!prefs.getBoolean("low",false)
++                prefs.edit().putBoolean("low",value).apply()
++                RadioService.updateQuality(value)
++            }
++            .setPositiveButton("Done",null).show()
++        Unit
++    }
++
++    private fun testNetwork() {
++        val dialog=dialogBuilder().setTitle("Radio Browser · HTTPS")
++            .setMessage("Checking the default internet connection…")
++            .setPositiveButton("Done",null).show()
++        val check=RadioDiagnostics.probe { result ->
++            post { if(dialog.isShowing) dialog.setMessage(RadioDiagnostics.network(context)+"\n"+result) }
++        }
++        dialog.setOnDismissListener { check.cancel() }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/RadioService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioService.kt
+new file mode 100644
+index 0000000..22cb7b8
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/RadioService.kt
+@@ -0,0 +1,239 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.content.Intent
++import android.content.pm.ServiceInfo
++import android.media.AudioDeviceInfo
++import android.media.AudioManager
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import androidx.media3.common.*
++import androidx.media3.common.AudioAttributes
++import androidx.media3.datasource.HttpDataSource
++import androidx.media3.datasource.okhttp.OkHttpDataSource
++import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import androidx.media3.session.MediaSession
++import androidx.media3.session.MediaSessionService
++import org.json.JSONObject
++import java.util.concurrent.Executors
++
++/** Main-thread owner. Projection and dashboard views only subscribe to playback snapshots. */
++@androidx.media3.common.util.UnstableApi
++class RadioService : MediaSessionService(), Player.Listener {
++    companion object {
++        internal fun updateQuality(low:Boolean) {
++            instance?.apply {
++                player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
++                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,true)
++                    .setForceLowestBitrate(low).build()
++            }
++        }
++        internal val observers=mutableSetOf<(JSONObject)->Unit>()
++        internal var snapshot=JSONObject()
++            private set
++        private var instance:RadioService?=null
++        internal fun stopPlayback() { instance?.halt() }
++    }
++
++    private lateinit var player:ExoPlayer
++    private lateinit var session:MediaSession
++    private val main=Handler(Looper.getMainLooper())
++    private val reports=Executors.newSingleThreadExecutor()
++    private val directory=RadioDirectory()
++    private var station=JSONObject()
++    private var retries=0
++    private var failure=""
++    private var recovering=false
++    private var reported=false
++    private val retry=Runnable {
++        recovering=false
++        player.seekToDefaultPosition()
++        player.prepare()
++        player.play()
++        publish()
++    }
++    private val idle=Runnable { if(!player.isPlaying && !recovering) stopSelf() }
++
++    private val devices=object:android.media.AudioDeviceCallback() {
++        override fun onAudioDevicesAdded(added:Array<AudioDeviceInfo>) { refreshRoute() }
++        override fun onAudioDevicesRemoved(removed:Array<AudioDeviceInfo>) { refreshRoute() }
++        private fun refreshRoute() {
++            if(player.isPlaying) publish()
++        }
++    }
++
++    override fun onGetSession(controllerInfo:MediaSession.ControllerInfo)=session
++
++    override fun onCreate() {
++        super.onCreate()
++        instance=this
++        setMediaNotificationProvider(androidx.media3.session.DefaultMediaNotificationProvider.Builder(this)
++            .setNotificationId(1001).setChannelId("radio12").build())
++        val factory=OkHttpDataSource.Factory(radioHttp).setUserAgent("DriveHub/0.0.12")
++        player=ExoPlayer.Builder(this)
++            .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
++            .setAudioAttributes(AudioAttributes.DEFAULT,true)
++            .setHandleAudioBecomingNoisy(true)
++            .setWakeMode(C.WAKE_MODE_NETWORK)
++            .build()
++        updateQuality(getSharedPreferences("radio12",0).getBoolean("low",false))
++        session=MediaSession.Builder(this,player).build()
++        player.addListener(this)
++        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices,main)
++    }
++
++    override fun onStartCommand(intent:Intent?, flags:Int, startId:Int):Int {
++        val raw=intent?.getStringExtra("station") ?: return super.onStartCommand(intent,flags,startId)
++        val next=JSONObject(raw)
++        val url=next.field("url")
++        if(!safeStream(url)) {
++            stopSelf(startId)
++            return START_NOT_STICKY
++        }
++        // Cover the time between the foreground start and Media3's first media notification.
++        val manager=getSystemService(NotificationManager::class.java)
++        if(Build.VERSION.SDK_INT>=26) {
++            manager.createNotificationChannel(NotificationChannel("radio12","Internet radio",NotificationManager.IMPORTANCE_LOW))
++        }
++        val notice=androidx.core.app.NotificationCompat.Builder(this,"radio12")
++            .setSmallIcon(com.andrerinas.openheadunit.R.drawable.ic_drive_radio)
++            .setContentTitle("Internet radio").setContentText(next.field("name")).setSilent(true).build()
++        androidx.core.app.ServiceCompat.startForeground(this,1001,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
++        cancelRetry()
++        main.removeCallbacks(idle)
++        player.stop()
++        player.clearMediaItems()
++        failure=""
++        retries=0
++        reported=false
++        station=next
++        val item=MediaItem.Builder().setMediaId(next.id).setUri(url)
++            .setMediaMetadata(MediaMetadata.Builder().setStation(next.field("name")).build())
++        if(next.optBoolean("hls") || url.substringBefore('?').endsWith(".m3u8",true)) {
++            item.setMimeType(MimeTypes.APPLICATION_M3U8)
++        }
++        player.setMediaItem(item.build())
++        player.prepare()
++        player.play()
++        publish()
++        return START_NOT_STICKY
++    }
++
++    private fun cancelRetry() {
++        main.removeCallbacks(retry)
++        recovering=false
++    }
++
++    private fun halt() {
++        cancelRetry()
++        player.pause()
++        player.stop()
++        player.clearMediaItems()
++        failure=""
++        publish()
++        stopSelf()
++    }
++
++    override fun onEvents(player:Player, events:Player.Events) {
++        if(!player.playWhenReady) cancelRetry()
++        if(player.playbackState==Player.STATE_ENDED && player.playWhenReady && !recovering) {
++            failure="Broadcast ended"
++            if(retries<4) {
++                recovering=true
++                main.postDelayed(retry,2000L shl retries++)
++            }
++        }
++        if(player.isPlaying) {
++            cancelRetry()
++            failure=""
++            retries=0
++            if(!reported) {
++                reported=true
++                val id=station.id
++                if(!id.startsWith("local-")) reports.execute { runCatching { directory.click(id) } }
++                val prefs=getSharedPreferences("radio12",0)
++                val history=org.json.JSONArray(prefs.getString("recent","[]") ?: "[]").stations()
++                history.removeAll { it.id==id }
++                history.add(0,station)
++                prefs.edit().putString("recent",org.json.JSONArray(history.take(24)).toString()).apply()
++            }
++        }
++        main.removeCallbacks(idle)
++        if(!recovering && (!player.playWhenReady || player.playbackState in listOf(Player.STATE_ENDED,Player.STATE_IDLE))) {
++            main.postDelayed(idle,60000)
++        }
++        publish()
++    }
++
++    override fun onPlayerError(error:PlaybackException) {
++        cancelRetry()
++        val code=generateSequence<Throwable>(error){it.cause}
++            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
++        failure=code?.let { "HTTP $it" } ?: error.errorCodeName
++        val delay=retryDelay(retries,code,error.errorCode)
++        if(player.playWhenReady && delay!=null) {
++            recovering=true
++            retries++
++            main.postDelayed(retry,delay)
++        }
++        publish()
++    }
++
++    private fun route():String {
++        if(Build.VERSION.SDK_INT<33) return "Android media"
++        val attrs=android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build()
++        return runCatching {
++            getSystemService(AudioManager::class.java).getAudioDevicesForAttributes(attrs).map {
++                when(it.type) {
++                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
++                    AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth LE"
++                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Tablet speaker"
++                    AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired"
++                    AudioDeviceInfo.TYPE_USB_DEVICE,AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
++                    else -> "Android media"
++                }
++            }.distinct().joinToString(" + ")
++        }.getOrNull().orEmpty().ifEmpty { "Unknown" }
++    }
++
++    private fun publish() {
++        val state=when {
++            recovering -> "Reconnecting"
++            failure.isNotBlank() -> "Error"
++            player.isPlaying -> "Playing"
++            !player.playWhenReady -> "Stopped"
++            player.playbackState==Player.STATE_BUFFERING -> "Buffering"
++            player.playbackState==Player.STATE_ENDED -> "Ended"
++            player.playbackSuppressionReason!=0 -> "Interrupted"
++            else -> "Connecting"
++        }
++        val metadata=player.mediaMetadata
++        val format=player.audioFormat
++        val track=if(player.isPlaying) listOfNotNull(metadata.artist,metadata.title).distinct()
++            .joinToString(" — ").take(180) else ""
++        val data=JSONObject().put("station",station).put("state",state).put("track",track)
++            .put("error",failure).put("retry",retries).put("output",route())
++            .put("codec",format?.sampleMimeType.orEmpty()).put("rate",format?.bitrate ?: -1)
++        if(data.toString()==snapshot.toString()) return
++        snapshot=data
++        observers.toList().forEach { it(data) }
++    }
++
++    override fun onDestroy() {
++        instance=null
++        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
++        main.removeCallbacksAndMessages(null)
++        player.removeListener(this)
++        session.release()
++        player.release()
++        reports.shutdownNow()
++        if(snapshot.field("state")!="Error") {
++            snapshot=JSONObject().put("state","Stopped")
++            observers.toList().forEach { it(snapshot) }
++        }
++        super.onDestroy()
++    }
++}
+diff --git a/app/src/main/res/drawable/ic_drive_radio.xml b/app/src/main/res/drawable/ic_drive_radio.xml
+new file mode 100644
+index 0000000..f757f38
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_drive_radio.xml
+@@ -0,0 +1,3 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M3,7L18,1L19,3L9,7H20Q22,7 22,9V19Q22,21 20,21H4Q2,21 2,19V9Q2,7 3,7ZM4,9V11H15V9ZM17,9V11H20V9ZM7,13a3,3 0,1 0,0.01,0ZM13,14V16H20V14ZM13,17V19H20V17Z"/>
++</vector>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/RadioLocalTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/RadioLocalTest.kt
+new file mode 100644
+index 0000000..025f647
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/RadioLocalTest.kt
+@@ -0,0 +1,176 @@
++package com.andrerinas.openheadunit.aap
++
++import android.app.Application
++import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.view.View
++import android.view.ViewGroup
++import android.widget.*
++import org.json.*
++import okhttp3.ResponseBody.Companion.toResponseBody
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.net.InetAddress
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application=Application::class,sdk=[34],qualifiers="w1280dp-h800dp-land-hdpi")
++class RadioLocalTest {
++    private val context:Context get()=RuntimeEnvironment.getApplication()
++    private fun station(id:String)=JSONObject().put("id",id).put("name","Test $id")
++        .put("url","https://example.org/$id")
++
++    @Test fun persistenceAndWrap() {
++        val c=RadioControl(context){}
++        assertTrue(c.favorites.isEmpty())
++        c.toggle(station("a"))
++        c.toggle(station("b"))
++        c.toggle(station("a"))
++        c.custom.add(station("local-test"))
++        c.favorites.add(0,c.custom.first())
++        c.save()
++        c.dispose()
++        val restored=RadioControl(context){}
++        assertEquals(listOf("local-test","b"),restored.favorites.map { it.id })
++        restored.step(-1)
++        assertEquals("b",restored.selected.id)
++        restored.step(1)
++        assertEquals("local-test",restored.selected.id)
++        assertFalse(restored.playing)
++        assertTrue(restored.recent.isEmpty())
++        restored.dispose()
++    }
++
++    @Test fun cachedBrowseAndInvalidRows() {
++        val c=RadioControl(context){}
++        val rows=JSONArray().put(station("abc")).put(42).put(station("bad").put("url","ftp://x.org"))
++        c.prefs.edit().putString("cache",JSONObject().put("key","name::16")
++            .put("time",System.currentTimeMillis()).put("rows",rows).put("more",true).toString()).apply()
++        c.search(16)
++        assertEquals(1,c.results.size)
++        assertTrue(c.more)
++        assertEquals(16,c.offset)
++        c.dispose()
++    }
++
++    @Test fun networkRestrictionsAndRecovery() {
++        listOf("127.0.0.1","0.0.0.0","10.0.0.1","192.168.49.1","100.64.1.1","169.254.1.1",
++            "::1","fe80::1","fc00::1","ff02::1","172.20.1.1").forEach {
++            assertFalse(it,publicRadioAddress(InetAddress.getByName(it)))
++        }
++        assertTrue(publicRadioAddress(InetAddress.getByName("8.8.8.8")))
++        assertEquals(listOf(2000L,4000L,8000L,16000L,null),(0..4).map { retryDelay(it,503,2004) })
++        assertNull(retryDelay(0,403,2004))
++        assertNull(retryDelay(0,null,4001))
++        assertEquals(2000L,retryDelay(0,null,2001))
++    }
++
++    @Test fun directoryPaginationFilteringAndReporting() {
++        val calls=mutableListOf<okhttp3.HttpUrl>()
++        val rows=JSONArray()
++        repeat(16) {
++            rows.put(JSONObject().put("stationuuid",java.util.UUID.randomUUID().toString())
++                .put("name","Demo $it").put("url_resolved",if(it==1) "http://example.org" else "https://example.org/$it")
++                .put("bitrate",96).put("hls",1))
++        }
++        val client=okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
++            val url=chain.request().url
++            calls.add(url)
++            val payload=when {
++                url.encodedPath.endsWith("/servers") -> """[{"name":"fake.invalid"},{"name":"de1.api.radio-browser.info"}]"""
++                url.encodedPath.contains("/url/") -> "{}"
++                url.queryParameter("offset")=="16" -> "[]"
++                else -> rows.toString()
++            }
++            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
++                .code(200).message("OK").body(payload.toResponseBody()).build()
++        }.build()
++        val directory=RadioDirectory(client)
++        for(field in listOf("name","country","tag","language")) {
++            val query=JSONObject().put("field",field).put("term","Soul & Blue").put("offset",0)
++            val page=directory.search(query)
++            val stations=page.getJSONArray("rows").stations()
++            assertEquals(15,stations.size)
++            assertTrue(stations.first().getBoolean("hls"))
++            assertTrue(page.getBoolean("more"))
++            assertEquals("Soul & Blue",calls.last().queryParameter(field))
++            assertEquals("de1.api.radio-browser.info",calls.last().host)
++            assertEquals(0,directory.search(query.put("offset",16)).getJSONArray("rows").length())
++            assertEquals("16",calls.last().queryParameter("offset"))
++        }
++        assertEquals(9,calls.size)
++        directory.click("local-test")
++        assertEquals(9,calls.size)
++        directory.click(rows.getJSONObject(0).getString("stationuuid"))
++        assertTrue(calls.last().encodedPath.contains("/url/"))
++    }
++
++    @Test fun serviceLifetimeAndStop() {
++        val lifecycle=org.robolectric.Robolectric.buildService(RadioService::class.java).create()
++        try {
++            val service=lifecycle.get()
++            val request=android.content.Intent(context,RadioService::class.java)
++                .putExtra("station",station("local-test").put("url","file:///private").toString())
++            assertEquals(android.app.Service.START_NOT_STICKY,service.onStartCommand(request,0,1))
++            assertNotEquals("Playing",RadioService.snapshot.field("state"))
++            RadioService.stopPlayback()
++            assertEquals("Stopped",RadioService.snapshot.field("state"))
++        } finally { lifecycle.destroy() }
++    }
++
++    private fun View.descendants():List<View> = if(this is ViewGroup)
++        listOf(this)+(0 until childCount).flatMap { getChildAt(it).descendants() } else listOf(this)
++
++    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
++    fun tabletViews() {
++        val activity=org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
++        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat)
++        val context=activity
++        val frame=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
++        val bar=DriveHubBar(context,null)
++        frame.addView(bar,LinearLayout.LayoutParams(-1,-2))
++        val parent=FrameLayout(context)
++        frame.addView(parent,LinearLayout.LayoutParams(-1,0,1f))
++        val panel=TextView(context)
++        parent.addView(panel)
++        bar.bind(panel)
++        val radio=parent.descendants().filterIsInstance<RadioPanel>().single()
++        activity.setContentView(frame)
++        val button=bar.getChildAt(3)
++        assertFalse(button.isSelected)
++        assertEquals("Internet radio",button.contentDescription.toString())
++        button.performClick()
++        assertTrue(button.isSelected)
++        assertEquals(View.VISIBLE,radio.visibility)
++        val viewText=radio.descendants().filterIsInstance<TextView>().joinToString(" ") { it.text }
++        assertFalse(viewText.contains("phone",true))
++        assertTrue(viewText.contains("Tablet audio"))
++        assertTrue(viewText.contains("Choose a station"))
++        for(mode in listOf("night","day")) {
++            context.getSharedPreferences("drivehub-appearance",0).edit().putString("mode",mode).apply()
++            for((index,tab) in listOf("Favorites","Browse","Recent").withIndex()) {
++                radio.descendants().filterIsInstance<TextView>().first { it.text.toString()==tab }.performClick()
++                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
++                frame.measure(View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY),
++                    View.MeasureSpec.makeMeasureSpec(1200,View.MeasureSpec.EXACTLY))
++                frame.layout(0,0,1920,1200)
++                assertTrue(button.width>=72 && button.height>=72)
++                val image=Bitmap.createBitmap(1920,1200,Bitmap.Config.ARGB_8888)
++                frame.draw(Canvas(image))
++                val output=java.io.File("build/radio-review/$mode-$index.png")
++                output.parentFile!!.mkdirs()
++                output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
++                image.recycle()
++            }
++        }
++        bar.getChildAt(4).performClick()
++        assertEquals(View.GONE,radio.visibility)
++        assertFalse(button.isSelected)
++        radio.control.dispose()
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/RadioPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/RadioPolicyTest.kt
+new file mode 100644
+index 0000000..baab935
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/RadioPolicyTest.kt
+@@ -0,0 +1,18 @@
++package com.andrerinas.openheadunit.aap
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class RadioPolicyTest {
++    @Test fun liveHttps() {
++        assertTrue(safeStream("https://radio.example/live.m3u8?channel=3"))
++        assertTrue(safeStream("https://radio.example:443/aac"))
++    }
++    @Test fun rejectsUnsafeInput() {
++        for(value in listOf("http://x.test","https://user:pass@x.test","file:///tmp/test",
++            "content://example.org","https://","https://x.test:8080","https://x.test/\n",
++            "https://x.test/"+"x".repeat(901),"https://x.test\\@other.test")) {
++            assertFalse(value,safeStream(value))
++        }
++    }
++}
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3dc0e4a..939e976 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -295,6 +295,8 @@
+                 <category android:name="android.intent.category.LAUNCHER" />
+             </intent-filter>
+         </activity>
++        <service android:name=".aap.RadioService" android:exported="false"
++            android:foregroundServiceType="mediaPlayback" />
+         <service android:name=".aap.TripRecordingService" android:exported="false" android:foregroundServiceType="location" />
+         <service
+             android:name=".aap.AapService"
