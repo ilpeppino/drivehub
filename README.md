@@ -1,8 +1,8 @@
-# DriveHub · 0.0.12 tablet radio candidate
+# DriveHub · 0.0.12 tablet radio
 
 [Install, architecture and parked validation](docs/radio/0.0.12/VALIDATION.md) · [Screens](docs/radio/0.0.12/SCREENS.md) · [Automated evidence](docs/radio/0.0.12/TESTS.md)
 
-Pending physical acceptance. The accepted 11G derivative plus patches/0012-tablet-radio.patch builds the tablet candidate. Historical prototypes are archived under patches/history and excluded from active patch replay.
+Tablet playback accepted on 31 December 2026 (v0.0.12). Vehicle audio and sustained projection checks remain open. The accepted 11G derivative plus patches/0012-tablet-radio.patch builds the accepted tablet version. Historical prototypes are archived under patches/history and excluded from active patch replay.
 
 [Sensor C–G candidate and evaluation guide](docs/telemetry/11CG-VALIDATION.md)
 

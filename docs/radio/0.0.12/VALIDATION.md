@@ -1,8 +1,14 @@
 # DriveHub 0.0.12 · Tablet Internet Radio
 
-**Candidate · physical acceptance pending.** Install only the tablet build. Open the fourth selector (receiver with antenna), then Browse. A phone pairing or approval dialog on this screen identifies the superseded build. This build requires no DriveHub software on the phone.
+**Accepted baseline v0.0.12 · 31 December 2026.** Install only the tablet build. Open the fourth selector (receiver with antenna), then Browse. A phone pairing or approval dialog on this screen identifies the superseded build. This build requires no DriveHub software on the phone.
 
 [Screen gallery](SCREENS.md) · [Test breakdown](TESTS.md) · [APK checksum](SHA256SUMS) · [Active source patch](../../../patches/0012-tablet-radio.patch)
+
+## Owner acceptance
+
+**PASS · tablet playback.** The SM-X200 received an in-place update to build 136. The installed base APK matched [SHA256SUMS](SHA256SUMS) after installation and again before tagging. Media3 reported Playing, Android granted audio focus, and the unmuted track was routed to a wired headset. The owner selected **Settings → Sound & vibration → Play DriveHub on → This tablet** and confirmed audible sound. Use this selector while radio is playing if the tablet detects a wired output again. Automatic speaker selection after reconnect or reboot remains unverified.
+
+The owner accepted the tablet radio milestone. Volvo routing, simultaneous calls and guidance, tethering and sustained projection performance remain open physical checks.
 
 ## Install and recover
 
@@ -48,11 +54,11 @@ References: [Radio Browser discovery and reporting](https://api.radio-browser.in
 | PARTIAL | API 37 ARM64 emulator at 1920 × 1200, 240 dpi, software graphics, temporary panel host. A cold launch took 1,462 ms on one run. A station reached Playing by a check about 2 seconds after tapping. PSS was about 100–106 MiB. One 144-frame sample reported 119 janky frames. This is a poor emulator result. Real startup, CPU, touch latency, sustained projection and sensor responsiveness need a matched tablet comparison. |
 | NOT TESTED | Native hardware decoder combinations, phone focus during navigation and calls, vehicle output and external source transitions. No new sensor calibration or road claims. The prior 11G scenario limits remain. |
 
-The temporary activity exercised the real components without opening a car session. It was supplied outside the source tree only for emulator builds. No activity shortcut or radio test fixtures ship in the APK. The ordinary debug package was installed separately after removing the temporary activity from the build. No phone was targeted. Physical installation of this candidate is BLOCKED until USB access to the tablet returns. The earlier prototype was installed on the tablet before the amendment.
+The temporary activity exercised the real components without opening a car session. It was supplied outside the source tree only for emulator builds. No activity shortcut or radio test fixtures ship in the APK. The ordinary debug package was installed separately after removing the temporary activity from the build. No phone was targeted. The tablet-local build subsequently replaced the previous prototype on the physical tablet.
 
 ## Connectivity and output
 
-A physical Android 17 SM-X200 was visible over USB during the initial check. The tablet had a separate active Wi-Fi Direct group interface with two established TCP connections, and an ordinary Wi-Fi default route on wlan0. A short, discarded HTTPS response returned HTTP 200 audio/mpeg and 661,248 bytes before the six-second probe deadline. A directory search returned HTTP 200 JSON (2,241 bytes). Both peer sockets remained established at the end. This is evidence for Wi-Fi plus a concurrent peer group. It cannot establish that the group supplies internet, that concurrent access works away from this Wi-Fi, or that frames were continuously decoded. The USB tablet disconnected before native installation. Physical app playback, Volvo sound and projection measurements are outstanding.
+A physical Android 17 SM-X200 was visible over USB during the initial check. The tablet had a separate active Wi-Fi Direct group interface with two established TCP connections, and an ordinary Wi-Fi default route on wlan0. A short, discarded HTTPS response returned HTTP 200 audio/mpeg and 661,248 bytes before the six-second probe deadline. A directory search returned HTTP 200 JSON (2,241 bytes). Both peer sockets remained established at the end. This is evidence for Wi-Fi plus a concurrent peer group. It cannot establish that the group supplies internet, that concurrent access works away from this Wi-Fi, or that frames were continuously decoded. The later physical tablet playback check is recorded above. Volvo audio and projection measurements are outstanding.
 
 | Path | Status | Decision |
 | --- | --- | --- |
@@ -82,7 +88,7 @@ While the tablet was attached, the existing Bluetooth audio proxy was visible in
 
 ## Build artifacts
 
-Debug install and rollback are local, ignored by the repository. The active source patch and review images are tracked. The APK at upstream/drivehub-012-debug.apk is byte-identical to the tablet candidate.
+Debug install and rollback are local, ignored by the repository. The active source patch and review images are tracked. The APK at upstream/drivehub-012-debug.apk is byte-identical to the accepted tablet build.
 
 - drivehub-012-rollback.apk · SHA-256 bb6318e6eef759647797a52e566ec44326b0a271f6570d12daa67cb3564025d3
 - drivehub-012-tablet-debug.apk · SHA-256 dbf5432344ad3a53b7af6574c48ad8a5c22b01ffec36c56990ffeffe391a0dfc
@@ -96,4 +102,4 @@ Debug install and rollback are local, ignored by the repository. The active sour
 
 The owner-accepted 11G tag remains the baseline. For a fresh derivative, reconstruct that tag using its documented ordered patches. Apply only patches/0012-tablet-radio.patch from the derivative root with git apply --check followed by git apply. The archive/012-companion branch preserves the earlier work. Files in patches/history/radio12 are historical evidence and stay outside active replay. The ignored upstream reference and signing material remain outside the patch. Use the existing private debug signing location for a compatible update.
 
-Build with Java 17 and the documented SDK, NDK and CMake versions. Run ./gradlew :app:assembleGithubDebug and ./gradlew :app:testGithubDebugUnitTest. For the focused checks add --tests '*RadioLocalTest' --tests '*RadioPolicyTest' to the test command. Test snapshots are written under app/build/radio-review. AGPL-3.0, upstream attribution and native notices continue to apply. No acceptance tag has been created.
+Build with Java 17 and the documented SDK, NDK and CMake versions. Run ./gradlew :app:assembleGithubDebug and ./gradlew :app:testGithubDebugUnitTest. For the focused checks add --tests '*RadioLocalTest' --tests '*RadioPolicyTest' to the test command. Test snapshots are written under app/build/radio-review. AGPL-3.0, upstream attribution and native notices continue to apply. Accepted tablet baseline tag v0.0.12.

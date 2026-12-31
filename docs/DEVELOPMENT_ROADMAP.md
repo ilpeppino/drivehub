@@ -29,4 +29,4 @@ Owner authorized implementation through 0.0.11G before combined validation. C tr
 
 ## 0.0.12 · Internet Radio
 
-The owner authorized tablet-local playback, superseding the earlier companion approach. The native candidate is ready for stationary device checks. See [installation and physical matrix](radio/0.0.12/VALIDATION.md). Acceptance remains pending. Preserve the accepted sensor baseline and video gate. YouTube stays on hold.
+The owner authorized tablet-local playback, superseding the earlier companion approach. The owner accepted tablet playback on 31 December 2026 after selecting This tablet. The installed build 136 matched the recorded APK hash. See [installation and physical matrix](radio/0.0.12/VALIDATION.md). Accepted tag v0.0.12. Vehicle audio and sustained projection checks remain open. Preserve the accepted sensor baseline and video gate. YouTube stays on hold.
