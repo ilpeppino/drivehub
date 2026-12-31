@@ -25,6 +25,301 @@ index 939e976..9c5b140 100644
          <package android:name="com.xygala.bluetooth" />
          <package android:name="com.hzbhd.service.bluetooth" />
          <package android:name="moe.shizuku.privileged.api" />
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index 678388a..c93c97d 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -1516,6 +1516,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+     }
+ 
+     override fun onPause() {
++        if (::driveHubBar.isInitialized) driveHubBar.suspendVideo()
+         clearTwoFingerTracking()
+         isForeground = false
+         stopIdleRelock()
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+index e7a8855..6400fdd 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -20,7 +20,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     private enum class Tab(val icon: Int, val label: String, val sample: String) {
+         AUTO(R.drawable.ic_sym_navigation, "Android Auto", ""),
+         VLC(R.drawable.ic_play, "VLC on phone", "VLC  ·  Midnight Drive"),
+-        VIDEO(R.drawable.ic_sym_videocam, "YouTube unavailable", ""),
++        VIDEO(R.drawable.ic_drive_video, "YouTube", ""),
+         RADIO(R.drawable.ic_drive_radio, "Internet radio", ""),
+         SENSORS(R.drawable.ic_graphic_eq, "Tablet sensors", "72 km/h    ·    18.4 km    ·    42 m")
+     }
+@@ -34,6 +34,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     private val contextLine = TextView(context)
+     private lateinit var panel: TextView
+     private lateinit var sensors: View
++    private lateinit var video: VideoPanel
+     private lateinit var radio: RadioPanel
+     private val controls = LinearLayout(context)
+     private val control = RadioControl(context) {
+@@ -51,6 +52,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+         super.onDetachedFromWindow()
+     }
+     var onProjectionRequested: (() -> Unit)? = null
++    fun suspendVideo() { if (current == Tab.VIDEO) video.leave() }
+     fun showSensors() { select(Tab.SENSORS) }
+     private var current = Tab.AUTO
+     val showingPanel get() = current != Tab.AUTO
+@@ -60,11 +62,13 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     fun bind(content: TextView) {
+         panel = content
+         sensors = SensorDashboard(context).apply { visibility = View.GONE }
+-        (panel.parent as android.widget.FrameLayout).addView(sensors,
++        (this.panel.parent as android.widget.FrameLayout).addView(sensors,
+             android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+         radio = RadioPanel(context,control).apply { visibility = View.GONE }
+-        (panel.parent as android.widget.FrameLayout).addView(radio,
++        (this.panel.parent as android.widget.FrameLayout).addView(radio,
+             android.widget.FrameLayout.LayoutParams(-1,-1))
++        video = VideoPanel(context, { control.playing }).apply { visibility = GONE }
++        (this.panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
+         orientation = HORIZONTAL
+         layoutDirection = View.LAYOUT_DIRECTION_LTR
+         gravity = Gravity.CENTER_VERTICAL
+@@ -76,7 +80,6 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+                 setImageResource(tab.icon)
+                 setColorFilter(Color.WHITE)
+                 contentDescription = tab.label
+-                isEnabled = tab != Tab.VIDEO
+                 alpha = if (isEnabled) 1f else 0.35f
+                 setOnClickListener { select(tab) }
+             }, LayoutParams(dp(52), dp(48)))
+@@ -88,7 +91,7 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+             isSingleLine = true
+             ellipsize = TextUtils.TruncateAt.END
+         }
+-        val guidanceRow = LinearLayout(context).apply {
++        (this.panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
+             orientation = HORIZONTAL
+             gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+             // Measure the road last so only it shrinks when the guidance row fills up.
+@@ -127,14 +130,15 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+     }
+ 
+     fun returnToProjection(): Boolean {
++        if (current == Tab.VIDEO && video.back()) return true
+         if (!showingPanel) return false
+         select(Tab.AUTO)
+         return true
+     }
+ 
+     private fun select(tab: Tab) {
+-        if (tab == Tab.VIDEO) return
+         if (tab == Tab.AUTO && onProjectionRequested != null) { onProjectionRequested?.invoke(); return }
++        if (current == Tab.VIDEO && tab != Tab.VIDEO) video.leave()
+         current = tab
+         Tab.entries.forEachIndexed { index, item ->
+             getChildAt(index).apply {
+@@ -146,8 +150,10 @@ class DriveHubBar(context: Context, attrs: AttributeSet?) : LinearLayout(context
+             }
+         }
+         renderContext()
++        video.visibility = if (tab == Tab.VIDEO) VISIBLE else GONE
++        if (tab == Tab.VIDEO) video.enter()
+         panel.text = "Demo\n" + tab.sample
+-        panel.visibility = if (showingPanel && tab != Tab.SENSORS && tab != Tab.RADIO) View.VISIBLE else View.GONE
++        panel.visibility = if (showingPanel && tab != Tab.SENSORS && tab != Tab.RADIO && tab != Tab.VIDEO) View.VISIBLE else View.GONE
+         radio.visibility = if(tab==Tab.RADIO) VISIBLE else GONE
+         if(tab==Tab.RADIO) radio.render()
+         sensors.visibility = if (tab == Tab.SENSORS) View.VISIBLE else View.GONE
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+new file mode 100644
+index 0000000..cce4806
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -0,0 +1,186 @@
++package com.andrerinas.openheadunit.aap
++
++import android.content.Context
++import android.content.Intent
++import android.graphics.Color
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++import android.net.Uri
++import android.os.Build
++import android.view.Gravity
++import android.view.View
++import android.webkit.WebView
++import android.widget.*
++import okhttp3.Call
++import okhttp3.Callback
++import okhttp3.Request
++import okhttp3.Response
++import java.io.IOException
++
++internal class VideoPanel(
++    context: Context,
++    private val radioActive: () -> Boolean,
++    private val evidence: () -> VideoEvidence = { VideoEvidence.UNKNOWN }
++) : FrameLayout(context) {
++    private val prefs = context.getSharedPreferences("video13", Context.MODE_PRIVATE)
++    private val ink = 0xff101820.toInt()
++    private val ice = 0xffa4def7.toInt()
++    private val menu = LinearLayout(context)
++    private val status = TextView(context)
++    private val details = TextView(context)
++    private val address = EditText(context)
++    private val stage = FrameLayout(context)
++    private val actions = LinearLayout(context)
++    private var provider: VideoProvider? = null
++    private var call: Call? = null
++    private var active = false
++    private var web = ""
++    private var lastPage: String? = null
++    private var site = VideoSite.entries.firstOrNull { it.name == prefs.getString("site", null) }
++        ?: VideoSite.MOBILE
++
++    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
++    private fun LinearLayout.action(label: String, click: () -> Unit) = Button(context).also {
++        it.text = label
++        it.isAllCaps = false
++        it.setTextColor(ice)
++        it.setBackgroundColor(0xff203340.toInt())
++        it.setOnClickListener { click() }
++        addView(it, LinearLayout.LayoutParams(-2, dp(50)).apply { marginEnd = dp(8) })
++    }
++
++    private val siteButton = actions.action(site.name) {
++        site = if (site == VideoSite.MOBILE) VideoSite.STANDARD else VideoSite.MOBILE
++        prefs.edit().putString("site", site.name).apply()
++        refresh()
++    }
++    private val launch = actions.action("Open YouTube") {
++        val url = site.destination(address.text.toString())
++        if (url == null) status.text = "Enter a search or an HTTPS YouTube link"
++        else start(url)
++    }
++
++    init {
++        isClickable = true
++        setBackgroundColor(ink)
++        menu.orientation = LinearLayout.VERTICAL
++        menu.gravity = Gravity.CENTER_HORIZONTAL
++        menu.setPadding(dp(40), dp(18), dp(40), dp(18))
++        addView(ScrollView(context).apply { addView(menu) })
++        fun label(view: TextView, size: Float, color: Int) {
++            view.textSize = size
++            view.setTextColor(color)
++            view.gravity = Gravity.CENTER
++            view.setPadding(0, dp(10), 0, dp(10))
++            menu.addView(view)
++        }
++        label(TextView(context).apply { text = "YouTube" }, 30f, Color.WHITE)
++        label(status, 22f, ice)
++        label(TextView(context).apply {
++            text = "Parking cannot be verified on this display.\nUse a dedicated screen outside the driver’s view for passenger video."
++        }, 17f, Color.WHITE)
++        address.hint = "Search or paste a YouTube link"
++        address.setHintTextColor(ice)
++        address.setTextColor(Color.WHITE)
++        address.setSingleLine()
++        address.isSaveEnabled = false
++        if (Build.VERSION.SDK_INT >= 26) address.importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
++        menu.addView(address, LinearLayout.LayoutParams(dp(520), dp(56)))
++        actions.gravity = Gravity.CENTER
++        actions.action("Check connection") { probe() }
++        actions.action("Clear local data") {
++            prefs.edit().clear().apply()
++            lastPage = null
++            site = VideoSite.MOBILE
++            address.text.clear()
++            refresh()
++        }
++        menu.addView(actions)
++        label(details, 15f, ice)
++        addView(stage.apply { visibility = GONE })
++    }
++
++    private fun access() = VideoAccess(evidence(), active && isShown && hasWindowFocus(),
++        web.isNotEmpty(), radioActive())
++
++    fun enter() {
++        active = true
++        web = runCatching {
++            if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName
++            else "Check on open"
++        }.getOrNull().orEmpty()
++        refresh()
++    }
++
++    private fun refresh() {
++        val state = access()
++        status.text = state.reason
++        launch.isEnabled = state.allowed
++        address.isEnabled = state.allowed
++        launch.alpha = if (state.allowed) 1f else .45f
++        siteButton.text = site.name
++        val cm = context.getSystemService(ConnectivityManager::class.java)
++        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
++        val route = when {
++            caps == null -> "No default network"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
++            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
++            else -> "Other network"
++        }
++        val brave = Intent(Intent.ACTION_VIEW, Uri.parse(site.home)).setPackage("com.brave.browser")
++        val external = if (brave.resolveActivity(context.packageManager) != null) "available externally" else "unavailable"
++        details.text = "WebView ${web.ifEmpty { "unavailable" }}    ·    Brave $external    ·    $route\n" +
++            "Check connection sends an HTTPS request to YouTube. Brave opens outside DriveHub and cannot be locked."
++    }
++
++    private fun probe() {
++        call?.cancel()
++        refresh()
++        status.text = "Checking YouTube…"
++        val request =  radioHttp.newCall(Request.Builder().url(site.home).head().build())
++        call = request
++        request.enqueue(object : Callback {
++            fun result(message: String) {
++                post { if (call === request) status.text = message + "   ·   " + access().reason }
++            }
++            override fun onFailure(call: Call, e: IOException) = result("YouTube unreachable")
++            override fun onResponse(call: Call, response: Response) {
++                response.use { result("YouTube HTTP ${it.code}") }
++            }
++        })
++    }
++
++    private fun start(url: String) {
++        if (!access().allowed || verifiedPage(url) == null) return refresh()
++        call?.cancel()
++        call = null
++        stage.visibility = VISIBLE
++        runCatching {
++            val session = VideoWeb(stage, { access().allowed }, { lastPage = it }, { error ->
++                post { leave(); status.text = error }
++            })
++            provider = session
++            session.open(url)
++        }.onFailure {
++            leave()
++            status.text = "Unable to initialize WebView"
++        }
++    }
++
++    fun back() = provider?.run { exitExpanded() || navigateBack() } ?: false
++
++    fun leave() {
++        active = false
++        call?.cancel()
++        call = null
++        provider?.close()
++        provider = null
++        stage.removeAllViews()
++        stage.visibility = GONE
++    }
++
++    override fun onDetachedFromWindow() {
++        leave()
++        super.onDetachedFromWindow()
++    }
++}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
 new file mode 100644
 index 0000000..5fc218f
@@ -91,3 +386,14 @@ index 0000000..5fc218f
 +    fun exitExpanded(): Boolean
 +    fun navigateBack(): Boolean
 +}
+diff --git a/app/src/main/res/drawable/ic_drive_video.xml b/app/src/main/res/drawable/ic_drive_video.xml
+new file mode 100644
+index 0000000..51b5907
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_drive_video.xml
+@@ -0,0 +1,5 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++ android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++ <path android:fillColor="#ffffff" android:fillType="evenOdd"
++ android:pathData="M6,4 H18 Q23,4 23,9 V15 Q23,20 18,20 H6 Q1,20 1,15 V9 Q1,4 6,4 Z M10,8 L17,12 L10,16 Z"/>
++</vector>
