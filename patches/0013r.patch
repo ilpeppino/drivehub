@@ -1,0 +1,534 @@
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -12,6 +12,29 @@
+ ) : FrameLayout(context) {
+     private var session: VideoWeb? = null
+     private var page = VideoSite.MOBILE.home
++    internal var saved: SearchSnapshot? = null
++    private var available = true
++    private var windowShown = false
++    private var focused = false
++    private var previous = VideoMode.INACTIVE
++    private var error: String? = null
++    private var pending = false
++
++    private val monitor = Runnable {
++        pending = false
++        refresh()
++    }
++
++    private fun access() = VideoAccess(authorization.evidence(this),
++        active && isShown && windowShown && focused, available, radioActive())
++
++    fun diagnostics(): String {
++        val state = access()
++        return "access=$state mode=${session?.mode ?: VideoMode.INACTIVE} " +
++            "previous=$previous focus=$focused shown=$isShown window=$windowShown attached=$isAttachedToWindow reason=${state.reason} " +
++            "views=${if (session == null) 0 else 1} monitors=${if (pending) 1 else 0} error=$error"
++    }
++
+     private var active = false
+ 
+     init {
+@@ -21,30 +44,71 @@
+ 
+     override fun onAttachedToWindow() {
+         super.onAttachedToWindow()
++        windowShown = windowVisibility == VISIBLE
++        focused = hasWindowFocus()
+         authorization.evidence(this)
++        refresh()
++    }
++
++    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
++        super.onWindowFocusChanged(hasWindowFocus)
++        focused = hasWindowFocus
++        refresh()
++    }
++
++    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
++        super.onVisibilityChanged(changedView, visibility)
++        refresh()
++    }
++
++    override fun onWindowVisibilityChanged(visibility: Int) {
++        super.onWindowVisibilityChanged(visibility)
++        windowShown = visibility == VISIBLE
++        refresh()
+     }
+ 
+     fun enter() {
++        if (!active) removeAllViews()
+         active = true
+-        if (session != null) return
++        available = true
++        refresh()
++    }
++
++    fun refresh() {
++        if (!active) return
++        val target = access().mode
++        val current = session?.mode ?: VideoMode.INACTIVE
++        if (current != target) {
++            previous = current
++            if (target == VideoMode.PLAYBACK && session != null) {
++                session?.unlock()
++            } else {
++                release()
++                if (target != VideoMode.INACTIVE) start(target)
++            }
++        }
++        session?.captureSearch()
++        if (session != null && !pending) pending = postDelayed(monitor, 200)
++        if (current != target) android.util.Log.d("DriveHubVideo", diagnostics())
++    }
++
++    private fun start(target: VideoMode) {
+         removeAllViews()
+-        val discovery = authorization.evidence(this) == VideoEvidence.UNKNOWN || radioActive()
+-        val url = if (discovery && !browsePage(page)) VideoSite.MOBILE.home else page
++        val url = page.takeIf(::browsePage) ?: saved?.url ?: VideoSite.MOBILE.home
+         runCatching {
+-            val player = VideoWeb(this, {
+-                active && (discovery || VideoAccess(authorization.evidence(this), isShown && hasWindowFocus(),
+-                    true, radioActive()).allowed)
+-            }, { page = it }, { message ->
+-                val source = session
+-                post { if (active && source === session) retry(message) }
+-            }, discovery)
++            val player = VideoWeb(this, target, { access().mode }, { page = it }, { source, message ->
++                post { if (source === session) retry(message) }
++            })
+             session = player
+             player.open(url)
+         }.onFailure { retry("WebView unavailable") }
+     }
+ 
+     private fun retry(message: String) {
++        error = message
++        available = message != "WebView unavailable" && message != "WebView stopped"
+         leave()
++        android.util.Log.d("DriveHubVideo", diagnostics())
+         addView(Button(context).apply {
+             text = "$message · Check internet or WebView and tap to retry. Brave opens outside DriveHub and cannot enforce the video lock."
+             setOnClickListener { enter() }
+@@ -53,11 +117,22 @@
+ 
+     fun back() = session?.navigateBack() ?: false
+ 
++    private fun release() {
++        removeCallbacks(monitor)
++        pending = false
++        val old = session
++        session = null
++        old?.captureSearch()
++        old?.close()
++        removeAllViews()
++    }
++
+     fun leave() {
+         active = false
+-        session?.close()
+-        session = null
+-        removeAllViews()
++        val running = session != null
++        session?.let { previous = it.mode }
++        release()
++        if (running) android.util.Log.d("DriveHubVideo", diagnostics())
+     }
+ 
+     override fun onDetachedFromWindow() {
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -48,7 +48,14 @@
+     val webAvailable: Boolean,
+     val radioActive: Boolean
+ ) {
+-    val allowed get() = visible && evidence != VideoEvidence.UNKNOWN && webAvailable && !radioActive
++    val mode: VideoMode
++        get() = when {
++            !visible || !webAvailable -> VideoMode.INACTIVE
++            evidence == VideoEvidence.UNKNOWN || radioActive -> VideoMode.DISCOVERY
++            else -> VideoMode.PLAYBACK
++        }
++
++    val allowed get() = mode == VideoMode.PLAYBACK
+     val reason get() = when {
+         evidence == VideoEvidence.UNKNOWN -> "Video locked"
+         !visible -> "Screen inactive"
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+@@ -6,41 +6,44 @@
+ import android.widget.*
+ 
+ internal class VideoWeb(
+-    private val stage: FrameLayout,
+-    private val permitted: () -> Boolean,
++    private val stage: VideoPanel,
++    initial: VideoMode,
++    private val current: () -> VideoMode,
+     private val remember: (String) -> Unit,
+-    private val failure: (String) -> Unit,
+-    private val discovery: Boolean = false
++    private val failure: (VideoWeb, String) -> Unit
+ ) : VideoProvider {
+     private val browser = WebView(stage.context)
+     private var expanded: View? = null
+     private var callback: WebChromeClient.CustomViewCallback? = null
+     private var restoreHome: (() -> Unit)? = null
+-    private var closed = false
+-    private var search: SearchSnapshot? = null
++    @Volatile var mode = initial
++        private set
++    private val discovery get() = mode == VideoMode.DISCOVERY
++    private val closed get() = mode == VideoMode.INACTIVE
++    private fun permitted() = !closed && current() == mode
++    private lateinit var lock: TextView
++
++    fun unlock() {
++        if (!discovery) return
++        mode = VideoMode.PLAYBACK
++        lock.visibility = View.GONE
++    }
++
++    private var search: SearchSnapshot?
++        get() = stage.saved
++        set(value) { stage.saved = value }
+     private var restoring: SearchSnapshot? = null
+     private var lastPage: String? = null
+ 
+-    private fun captureSearch() {
++    fun captureSearch() {
++        if (closed || !browser.isAttachedToWindow) return
+         val url = browser.url ?: return
+         if (verifiedPage(url) != null && java.net.URI(url).path == "/results" && restoring == null)
+             search = SearchSnapshot(url, browser.scrollY)
+     }
+ 
+-    private val monitor = object : Runnable {
+-        override fun run() {
+-            if (closed) return
+-            captureSearch()
+-            if (permitted()) stage.postDelayed(this, 200)
+-            else {
+-                close()
+-                failure("Video stopped")
+-            }
+-        }
+-    }
+-
+     override fun open(url: String) {
+-        if (closed || !permitted() || verifiedPage(url) == null) return
++        require(!closed && verifiedPage(url) != null)
+         val column = LinearLayout(stage.context).apply { orientation = LinearLayout.VERTICAL }
+         stage.addView(column)
+         val row = LinearLayout(stage.context)
+@@ -51,14 +54,15 @@
+             row.addView(this, LinearLayout.LayoutParams(0,-2,1f))
+         }
+         val home = button("Home") { browser.loadUrl("https://www.youtube.com/") }
+-        val previous = button("Back") { if (!navigateBack()) (stage as? VideoPanel)?.returnToMap() }
++        button("Back") { if (!navigateBack()) stage.returnToMap() }
+         val next = button("Forward") { if (browser.canGoForward()) browser.goForward() }
+         button("Reload") { browser.reload() }
+-        if (discovery) row.addView(TextView(stage.context).apply {
++        lock = TextView(stage.context).apply {
++            visibility = if (discovery) View.VISIBLE else View.GONE
+             text = "Video locked"
+             setTextColor(android.graphics.Color.WHITE)
+-        })
+-        previous.isEnabled = stage is VideoPanel
++        }
++        row.addView(lock)
+         next.isEnabled = false
+         column.addView(browser, LinearLayout.LayoutParams(-1,0,1f))
+         browser.settings.apply {
+@@ -71,7 +75,7 @@
+             javaScriptEnabled = true
+         }
+         CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false)
+-        browser.setDownloadListener { _, _, _, _, _ -> failure("Downloads unavailable") }
++        browser.setDownloadListener { _, _, _, _, _ -> failure(this@VideoWeb, "Downloads unavailable") }
+         fun blocked(url: String): Boolean {
+             if (!permitted() || verifiedPage(url) == null) return true
+             if (!discovery || browsePage(url)) return false
+@@ -83,7 +87,7 @@
+                 blocked(url)
+ 
+             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+-                if (!discovery) return null
++                if (mode == VideoMode.PLAYBACK) return null
+                 val uri = request.url
+                 val host = uri.host.orEmpty()
+                 if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+@@ -100,46 +104,53 @@
+                 if (closed) return
+                 if (blocked(url)) {
+                     view.stopLoading()
+-                    if (view.canGoBack()) view.goBack() else failure("Video locked")
++                    if (view.canGoBack()) view.goBack() else failure(this@VideoWeb, "Video locked")
+                     return
+                 }
+                 lastPage = url
+                 remember(url)
+-                previous.isEnabled = stage is VideoPanel || expanded != null || view.canGoBack()
+                 next.isEnabled = view.canGoForward()
+             }
+ 
+             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
++                if (closed) return
+                 if (blocked(url)) {
+                     view.stopLoading()
+-                    failure("Navigation blocked")
++                    failure(this@VideoWeb, "Navigation blocked")
+                 }
+             }
+ 
+             override fun onPageFinished(view: WebView, url: String) {
+                 if (closed) return
+-                previous.isEnabled = stage is VideoPanel || expanded != null || view.canGoBack()
+                 next.isEnabled = view.canGoForward()
+                 if (url != view.url) return
+-                verifiedPage(url)?.let(remember)
++                if (blocked(url)) return
++                remember(url)
+                 val target = restoring ?: return
+-                if (url != target.url) return
++                // YouTube can canonicalize the host and append parameters while results hydrate.
++                if (android.net.Uri.parse(url).path != "/results" ||
++                    android.net.Uri.parse(url).getQueryParameter("search_query") !=
++                    android.net.Uri.parse(target.url).getQueryParameter("search_query")) {
++                    restoring = null
++                    return
++                }
+                 fun restore(attempt: Int) {
+                     if (closed || restoring !== target || view.url != url) return
+                     view.scrollTo(0, target.scroll)
+-                    if (view.scrollY >= target.scroll || attempt == 20) restoring = null
++                    if (view.scrollY >= target.scroll && attempt >= 8 || attempt == 20) restoring = null
+                     else view.postDelayed({ restore(attempt + 1) }, 150)
+                 }
+                 restore(0)
+             }
+ 
+             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+-                if (!closed && request.isForMainFrame) failure("Page failed · ${error.errorCode}")
++                if (!closed && request.isForMainFrame) failure(this@VideoWeb, "Page failed · ${error.errorCode}")
+             }
+ 
+             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
++                if (closed) return true
+                 close()
+-                failure("WebView stopped")
++                failure(this@VideoWeb, "WebView stopped")
+                 return true
+             }
+         }
+@@ -153,7 +164,7 @@
+                 home.setOnClickListener { exitExpanded() }
+                 restoreHome = {
+                     home.text = "Home"
+-                    home.setOnClickListener { browser.loadUrl("https://www.youtube.com/") }
++                    home.setOnClickListener { if (permitted()) browser.loadUrl("https://www.youtube.com/") }
+                 }
+                 (view.layoutParams as FrameLayout.LayoutParams).apply {
+                     topMargin = row.height
+@@ -167,7 +178,7 @@
+             captureSearch()
+             false
+         }
+-        monitor.run()
++        restoring = search?.takeIf { it.url == url }
+         if (!closed) browser.loadUrl(url)
+     }
+ 
+@@ -198,10 +209,13 @@
+ 
+     override fun close() {
+         if (closed) return
+-        closed = true
+-        stage.removeCallbacks(monitor)
++        mode = VideoMode.INACTIVE
++        restoring = null
+         exitExpanded()
+         (browser.parent as? android.view.ViewGroup)?.removeView(browser)
++        browser.setOnTouchListener(null)
++        browser.webChromeClient = null
++        browser.webViewClient = WebViewClient()
+         browser.destroy()
+     }
+ }
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -38,6 +38,7 @@
+     private lateinit var radio: RadioPanel
+     private val controls = LinearLayout(context)
+     private val control = RadioControl(context) {
++        if (::video.isInitialized) video.refresh()
+         if (current == Tab.RADIO) radio.render()
+         renderContext()
+     }
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -40,6 +40,8 @@
+         bar.bind(panel)
+         val radio=parent.descendants().filterIsInstance<RadioPanel>().single()
+         activity.setContentView(frame)
++        frame.dispatchWindowVisibilityChanged(View.VISIBLE)
++        frame.dispatchWindowFocusChanged(true)
+         val video = parent.descendants().filterIsInstance<VideoPanel>().single()
+         val selector = bar.getChildAt(2)
+         assertEquals("YouTube",selector.contentDescription.toString())
+@@ -59,7 +61,9 @@
+             image.compress(Bitmap.CompressFormat.PNG,100,it)
+         }
+         bar.suspendVideo()
++        assertTrue(video.descendants().none { it is android.webkit.WebView })
+         bar.resumeVideo()
++        assertEquals(1, video.descendants().filterIsInstance<android.webkit.WebView>().size)
+         bar.getChildAt(3).performClick()
+         assertEquals(View.GONE,video.visibility)
+         assertEquals(View.VISIBLE,radio.visibility)
+@@ -124,4 +128,142 @@
+         assertNull(searchReturn(watch, null))
+         assertNull(searchReturn(watch, SearchSnapshot("https://example.org/results", 1)))
+     }
++
++    @Test fun stoppingRadioUnlocksExistingBrowser() {
++        val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
++        var radio = true
++        val panel = VideoPanel(controller.get(), { radio }, PlaybackAuthorization(parked = { true }))
++        controller.get().setContentView(panel)
++        panel.dispatchWindowVisibilityChanged(View.VISIBLE)
++        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
++        panel.dispatchWindowFocusChanged(true)
++        panel.enter()
++        val original = panel.descendants().filterIsInstance<android.webkit.WebView>().single()
++        assertTrue(panel.descendants().any { it is TextView && it.text == "Video locked" && it.isShown })
++        radio = false
++        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(250, java.util.concurrent.TimeUnit.MILLISECONDS)
++        assertSame(original, panel.descendants().filterIsInstance<android.webkit.WebView>().single())
++        assertFalse(panel.descendants().any { it is TextView && it.text == "Video locked" && it.isShown })
++        panel.leave()
++    }
++
++    @Test fun allAccessCombinations() {
++        val flags = listOf(false, true)
++        for (evidence in VideoEvidence.values()) for (visible in flags)
++            for (web in flags) for (radio in flags) {
++                val access = VideoAccess(evidence, visible, web, radio)
++                val expected = when {
++                    !visible || !web -> VideoMode.INACTIVE
++                    radio || evidence == VideoEvidence.UNKNOWN -> VideoMode.DISCOVERY
++                    else -> VideoMode.PLAYBACK
++                }
++                assertEquals(access.toString(), expected, access.mode)
++                assertEquals(access.allowed, access.mode == VideoMode.PLAYBACK)
++                assertEquals(when {
++                    evidence == VideoEvidence.UNKNOWN -> "Video locked"
++                    !visible -> "Screen inactive"
++                    !web -> "WebView unavailable"
++                    radio -> "Stop radio to continue"
++                    else -> ""
++                }, access.reason)
++            }
++    }
++
++    @Test fun evidenceRadioAndLifecycle() {
++        val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
++        var parked = true
++        var radio = false
++        val panel = VideoPanel(controller.get(), { radio }, PlaybackAuthorization(parked = { parked }))
++        controller.get().setContentView(panel)
++        panel.dispatchWindowVisibilityChanged(View.VISIBLE)
++        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
++        panel.dispatchWindowFocusChanged(true)
++        fun browser() = panel.descendants().filterIsInstance<android.webkit.WebView>().single()
++        fun checkMode(mode: VideoMode) {
++            assertTrue(panel.diagnostics(), panel.diagnostics().contains(" mode=$mode "))
++            val count = if (mode == VideoMode.INACTIVE) 0 else 1
++            assertEquals(count, panel.descendants().filterIsInstance<android.webkit.WebView>().size)
++            assertTrue(panel.diagnostics().contains("monitors=$count"))
++        }
++        panel.enter()
++        checkMode(VideoMode.PLAYBACK)
++        val first = browser()
++        panel.enter()
++        assertSame(first, browser())
++        var hidden = 0
++        org.robolectric.Shadows.shadowOf(first).webChromeClient!!.onShowCustomView(
++            View(panel.context), android.webkit.WebChromeClient.CustomViewCallback { hidden++ })
++        assertTrue(panel.back())
++        assertEquals(1, hidden)
++        radio = true
++        panel.refresh()
++        checkMode(VideoMode.DISCOVERY)
++        assertNotSame(first, browser())
++        val safe = browser()
++        radio = false
++        panel.refresh()
++        assertSame(safe, browser())
++        repeat(5) {
++            parked = false
++            panel.refresh()
++            checkMode(VideoMode.DISCOVERY)
++            parked = true
++            panel.refresh()
++            checkMode(VideoMode.PLAYBACK)
++        }
++        panel.visibility = View.GONE
++        checkMode(VideoMode.INACTIVE)
++        parked = false
++        panel.visibility = View.VISIBLE
++        checkMode(VideoMode.DISCOVERY)
++        panel.dispatchWindowFocusChanged(false)
++        checkMode(VideoMode.INACTIVE)
++        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
++        panel.dispatchWindowFocusChanged(true)
++        checkMode(VideoMode.DISCOVERY)
++        panel.leave()
++        panel.leave()
++        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
++        checkMode(VideoMode.INACTIVE)
++    }
++
++    @Test fun resultsSurviveRevocationAndLateCallbacks() {
++        val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
++        var parked = true
++        val panel = VideoPanel(controller.get(), { false }, PlaybackAuthorization(parked = { parked }))
++        controller.get().setContentView(panel)
++        panel.dispatchWindowVisibilityChanged(View.VISIBLE)
++        panel.dispatchWindowFocusChanged(true)
++        panel.enter()
++        fun web() = panel.descendants().filterIsInstance<android.webkit.WebView>().single()
++        val first = web()
++        val client = first.webViewClient
++        val results = VideoSite.MOBILE.destination("a & b")!!
++        first.loadUrl(results)
++        first.scrollTo(0, 420)
++        client.doUpdateVisitedHistory(first, results, false)
++        panel.refresh()
++        val saved = SearchSnapshot(results, 420)
++        assertEquals(saved, panel.saved)
++        val watch = VideoSite.MOBILE.home + "watch?v=abcdefghijk"
++        first.loadUrl(watch)
++        client.doUpdateVisitedHistory(first, watch, false)
++        assertTrue(panel.back())
++        assertEquals(results, first.url)
++        first.loadUrl(watch)
++        client.doUpdateVisitedHistory(first, watch, false)
++        parked = false
++        panel.refresh()
++        val replacement = web()
++        assertNotSame(first, replacement)
++        assertEquals(results, replacement.url)
++        client.doUpdateVisitedHistory(first, watch, false)
++        client.onPageFinished(first, watch)
++        parked = true
++        panel.refresh()
++        assertSame(replacement, web())
++        assertEquals(results, replacement.url)
++        panel.leave()
++        assertTrue(org.robolectric.Shadows.shadowOf(replacement).wasDestroyCalled())
++    }
+ }
