@@ -1,0 +1,178 @@
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -3182,6 +3182,7 @@
+         }
+ 
+         // 1. Let the system handle unmapped back keys and local volume keys.
++        if (event.keyCode == KeyEvent.KEYCODE_BACK && driveHubBar.showingPanel) return super.dispatchKeyEvent(event)
+         // If Back was explicitly learned in Keymap and transport is running,
+         // route it through CommManager so it can be remapped and sent to Android Auto.
+         val transportStarted = commManager.connectionState.value is CommManager.ConnectionState.TransportStarted
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/DriveHubBar.kt
+@@ -68,7 +68,7 @@
+         radio = RadioPanel(context,control).apply { visibility = View.GONE }
+         (panel.parent as android.widget.FrameLayout).addView(radio,
+             android.widget.FrameLayout.LayoutParams(-1,-1))
+-        video = VideoPanel(context, { control.active }).apply { visibility = GONE }
++        video = VideoPanel(context, { control.active }, returnToMap = { select(Tab.AUTO) }).apply { visibility = GONE }
+         (panel.parent as android.widget.FrameLayout).addView(video, android.widget.FrameLayout.LayoutParams(-1,-1))
+         orientation = HORIZONTAL
+         layoutDirection = View.LAYOUT_DIRECTION_LTR
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -7,7 +7,8 @@
+ internal class VideoPanel(
+     context: Context,
+     private val radioActive: () -> Boolean,
+-    private val authorization: PlaybackAuthorization = PlaybackAuthorization()
++    private val authorization: PlaybackAuthorization = PlaybackAuthorization(),
++    val returnToMap: () -> Unit = {}
+ ) : FrameLayout(context) {
+     private var session: VideoWeb? = null
+     private var page = VideoSite.MOBILE.home
+@@ -45,7 +46,7 @@
+         })
+     }
+ 
+-    fun back() = session?.run { exitExpanded() || navigateBack() } ?: false
++    fun back() = session?.navigateBack() ?: false
+ 
+     fun leave() {
+         active = false
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -80,3 +80,11 @@
+         }
+     }
+ }
++
++internal data class SearchSnapshot(val url: String, val scroll: Int)
++
++internal fun searchReturn(current: String?, saved: SearchSnapshot?): SearchSnapshot? {
++    val safe = current?.let(::verifiedPage) ?: return null
++    if (URI(safe).path !in setOf("/watch", "/shorts") && !URI(safe).path.startsWith("/shorts/")) return null
++    return saved?.takeIf { verifiedPage(it.url) != null && URI(it.url).path == "/results" }
++}
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+@@ -17,9 +17,20 @@
+     private var callback: WebChromeClient.CustomViewCallback? = null
+     private var restoreHome: (() -> Unit)? = null
+     private var closed = false
++    private var search: SearchSnapshot? = null
++    private var restoring: SearchSnapshot? = null
++    private var lastPage: String? = null
++
++    private fun captureSearch() {
++        val url = browser.url ?: return
++        if (verifiedPage(url) != null && java.net.URI(url).path == "/results" && restoring == null)
++            search = SearchSnapshot(url, browser.scrollY)
++    }
++
+     private val monitor = object : Runnable {
+         override fun run() {
+             if (closed) return
++            captureSearch()
+             if (permitted()) stage.postDelayed(this, 200)
+             else {
+                 close()
+@@ -40,14 +51,14 @@
+             row.addView(this, LinearLayout.LayoutParams(0,-2,1f))
+         }
+         val home = button("Home") { browser.loadUrl("https://www.youtube.com/") }
+-        val previous = button("Back") { navigateBack() }
++        val previous = button("Back") { if (!navigateBack()) (stage as? VideoPanel)?.returnToMap() }
+         val next = button("Forward") { if (browser.canGoForward()) browser.goForward() }
+         button("Reload") { browser.reload() }
+         if (discovery) row.addView(TextView(stage.context).apply {
+             text = "Video locked"
+             setTextColor(android.graphics.Color.WHITE)
+         })
+-        previous.isEnabled = false
++        previous.isEnabled = stage is VideoPanel
+         next.isEnabled = false
+         column.addView(browser, LinearLayout.LayoutParams(-1,0,1f))
+         browser.settings.apply {
+@@ -92,8 +103,9 @@
+                     if (view.canGoBack()) view.goBack() else failure("Video locked")
+                     return
+                 }
++                lastPage = url
+                 remember(url)
+-                previous.isEnabled = view.canGoBack()
++                previous.isEnabled = stage is VideoPanel || expanded != null || view.canGoBack()
+                 next.isEnabled = view.canGoForward()
+             }
+ 
+@@ -106,9 +118,19 @@
+ 
+             override fun onPageFinished(view: WebView, url: String) {
+                 if (closed) return
+-                previous.isEnabled = view.canGoBack()
++                previous.isEnabled = stage is VideoPanel || expanded != null || view.canGoBack()
+                 next.isEnabled = view.canGoForward()
++                if (url != view.url) return
+                 verifiedPage(url)?.let(remember)
++                val target = restoring ?: return
++                if (url != target.url) return
++                fun restore(attempt: Int) {
++                    if (closed || restoring !== target || view.url != url) return
++                    view.scrollTo(0, target.scroll)
++                    if (view.scrollY >= target.scroll || attempt == 20) restoring = null
++                    else view.postDelayed({ restore(attempt + 1) }, 150)
++                }
++                restore(0)
+             }
+ 
+             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+@@ -140,6 +162,11 @@
+             }
+             override fun onHideCustomView() { exitExpanded() }
+         }
++        browser.setOnTouchListener { _, event ->
++            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) restoring = null
++            captureSearch()
++            false
++        }
+         monitor.run()
+         if (!closed) browser.loadUrl(url)
+     }
+@@ -156,7 +183,15 @@
+     }
+ 
+     override fun navigateBack(): Boolean {
+-        if (!permitted() || !browser.canGoBack()) return false
++        if (closed || !permitted()) return false
++        if (exitExpanded()) return true
++        val target = searchReturn(browser.url ?: lastPage, search)
++        if (target != null) {
++            restoring = target
++            browser.loadUrl(target.url)
++            return true
++        }
++        if (!browser.canGoBack()) return false
+         browser.goBack()
+         return true
+     }
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -110,4 +110,18 @@
+         assertFalse(ok.copy(webAvailable=false).allowed)
+         assertFalse(ok.copy(radioActive=true).allowed)
+     }
++
++    @Test fun repeatedWatchEntriesRestoreExactSearch() {
++        val saved = SearchSnapshot("https://m.youtube.com/results?search_query=a+b", 850)
++        for (suffix in listOf("watch?v=abc", "watch?v=abc&t=30", "shorts/abc")) {
++            assertEquals(saved, searchReturn(VideoSite.MOBILE.home + suffix, saved))
++        }
++        assertNull(searchReturn(saved.url, saved))
++    }
++
++    @Test fun missingOrForeignSearchFallsThrough() {
++        val watch = "https://www.youtube.com/watch?v=abc"
++        assertNull(searchReturn(watch, null))
++        assertNull(searchReturn(watch, SearchSnapshot("https://example.org/results", 1)))
++    }
+ }
