@@ -26,3 +26,7 @@ Commit and tag each accepted result with its test evidence.
 
 
 Owner authorized implementation through 0.0.11G before combined validation. C trip recording, D motion engine, E live G-force, F system diagnostics and G appearance are implemented candidates. See [combined validation](telemetry/11CG-VALIDATION.md). Owner accepted the installed combined candidate on 31 December 2026 ("validated"). Detailed scenario results were not supplied; retain documented validation gaps. Accepted baseline tag v0.0.11G. 11H remains gated. Preserve v0.0.11A visual and v0.0.11B GPS baselines.
+
+## 0.0.12 · Internet Radio
+
+The owner authorized tablet-local playback, superseding the earlier companion approach. The native candidate is ready for stationary device checks. See [installation and physical matrix](radio/0.0.12/VALIDATION.md). Acceptance remains pending. Preserve the accepted sensor baseline and video gate. YouTube stays on hold.
