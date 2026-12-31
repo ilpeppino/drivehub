@@ -1,0 +1,533 @@
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+index 56b2b2b..11d7efd 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapProjectionActivity.kt
+@@ -3171,6 +3171,12 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
+         }
+         noteUseForIdleRelock()
+ 
++        // Keep website typing local while projection is connected.
++        if (currentFocus is android.webkit.WebView && (event.isPrintingKey ||
++            event.keyCode in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL))) {
++            return super.dispatchKeyEvent(event)
++        }
++
+         if (ProjectionKeyPolicy.isIgnored(cachedKeyBindings, event.keyCode, "projection")) {
+             return true
+         }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+index 67bae63..34ed166 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPanel.kt
+@@ -1,341 +1,61 @@
+ package com.andrerinas.openheadunit.aap
+ 
+ import android.content.Context
+-import android.content.Intent
+-import android.graphics.Color
+-import android.net.ConnectivityManager
+-import android.net.NetworkCapabilities
+-import android.net.Uri
+-import android.os.Build
+-import android.view.Gravity
+-import android.view.View
+-import android.webkit.WebView
+-import android.widget.*
+-import okhttp3.Call
+-import okhttp3.Callback
+-import okhttp3.Request
+-import okhttp3.Response
+-import java.io.IOException
++import android.widget.Button
++import android.widget.FrameLayout
+ 
+ internal class VideoPanel(
+     context: Context,
+     private val radioActive: () -> Boolean,
+     private val evidence: () -> VideoEvidence = { VideoEvidence.UNKNOWN }
+ ) : FrameLayout(context) {
+-    private val prefs = context.getSharedPreferences("video13", Context.MODE_PRIVATE)
+-    private val ink = 0xff101820.toInt()
+-    private val ice = 0xffa4def7.toInt()
+-    private val menu = LinearLayout(context)
+-    private val status = TextView(context)
+-    private val details = TextView(context)
+-    private val address = EditText(context)
+-    private val stage = FrameLayout(context)
+-    private val actions = LinearLayout(context)
+-    private var provider: VideoProvider? = null
+-    private var call: Call? = null
++    private var session: VideoWeb? = null
++    private var page = VideoSite.MOBILE.home
+     private var active = false
+-    private var web = ""
+-    private var lastPage: String? = null
+-    private var site = VideoSite.entries.firstOrNull { it.name == prefs.getString("site", null) }
+-        ?: VideoSite.MOBILE
+-
+-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+-    private fun LinearLayout.action(label: String, click: () -> Unit) = Button(context).also {
+-        it.text = label
+-        it.isAllCaps = false
+-        it.setTextColor(ice)
+-        it.setBackgroundColor(0xff203340.toInt())
+-        it.setOnClickListener { click() }
+-        addView(it, LinearLayout.LayoutParams(-2, dp(50)).apply { marginEnd = dp(8) })
+-    }
+-
+-    private val grid = GridLayout(context)
+-    private val scroll = ScrollView(context)
+-    private val more = Button(context)
+-    private val images = mutableListOf<Call>()
+-    private var key = ""
+-    private var query = ""
+-    private var token: String? = null
+-    private var selected: View? = null
+ 
+     init {
+         isClickable = true
+-        setBackgroundColor(ink)
+-        menu.orientation = LinearLayout.VERTICAL
+-        menu.setPadding(dp(16), dp(6), dp(16), 0)
+-        addView(menu)
+-        menu.addView(actions)
+-        actions.gravity = Gravity.CENTER_VERTICAL
+-        actions.addView(TextView(context).apply {
+-            text = "YouTube  "
+-            textSize = 25f
+-            setTextColor(Color.WHITE)
+-        })
+-        address.apply {
+-            hint = "Search YouTube"
+-            setSingleLine()
+-            setTextColor(Color.WHITE)
+-            setHintTextColor(ice)
+-            textSize = 20f
+-            isSaveEnabled = false
+-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+-            setOnEditorActionListener { _, _, _ -> search(); true }
+-        }
+-        actions.addView(address, LinearLayout.LayoutParams(0, dp(58), 1f))
+-        actions.action("Search") { search() }
+-        actions.action("Popular") { address.text.clear(); search() }
+-        actions.action("Settings") { settings() }
+-        status.setTextColor(ice)
+-        status.textSize = 17f
+-        status.gravity = Gravity.CENTER_VERTICAL
+-        menu.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
+-        grid.columnCount = if (resources.configuration.screenWidthDp >= 900) 3 else 2
+-        val list = LinearLayout(context).apply {
+-            orientation = LinearLayout.VERTICAL
+-            addView(grid)
+-            addView(more)
+-        }
+-        more.text = "More videos"
+-        more.visibility = GONE
+-        more.setOnClickListener { load(token) }
+-        scroll.addView(list)
+-        menu.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+-        addView(stage.apply { visibility = GONE; setBackgroundColor(ink) })
+-        status.text = "Add a YouTube Data API key in Settings to browse"
+-    }
+-
+-    private fun settings() {
+-        refresh()
+-        val field = EditText(context).apply {
+-            hint = "YouTube Data API key · this session only"
+-            inputType = 129
+-            isSaveEnabled = false
+-            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+-        }
+-        val box = LinearLayout(context).apply {
+-            orientation = LinearLayout.VERTICAL
+-            addView(details)
+-            addView(field)
+-            action("Check connection") { probe() }
+-            action("Forget key") { key = ""; resetResults(); status.text = "Key removed" }
+-        }
+-        android.app.AlertDialog.Builder(context).setTitle("YouTube · Development settings")
+-            .setView(box).setPositiveButton("Apply") { _, _ ->
+-                if (field.text.isNotBlank()) {
+-                    key = field.text.toString().trim()
+-                    search()
+-                }
+-            }.setNegativeButton("Close", null).show()
+-    }
+-
+-    private fun resetResults() {
+-        call?.cancel()
+-        call = null
+-        images.forEach { it.cancel() }
+-        images.clear()
+-        selected = null
+-        grid.removeAllViews()
+-        scroll.scrollTo(0, 0)
+-        token = null
+-        more.visibility = GONE
++        setBackgroundColor(0xff101820.toInt())
+     }
+ 
+-    private fun search() {
+-        val input = address.text.toString().trim()
+-        if (input.startsWith("https://")) {
+-            verifiedPage(input)?.let { start(it) } ?: run { status.text = "Invalid YouTube link" }
+-            return
+-        }
+-        if (key.isEmpty()) {
+-            if (access().allowed) {
+-                site.destination(input)?.let { start(it) }
+-                return
+-            }
+-            status.text = "Add a YouTube Data API key in Settings to browse"
+-            return
+-        }
+-        query = input
+-        resetResults()
+-        load(null)
+-    }
+-
+-    @Suppress("DEPRECATION")
+-    private fun load(page: String?) {
+-        val signature = context.packageManager.getPackageInfo(context.packageName, 64)
+-            .signatures?.firstOrNull() ?: return
+-        val cert = java.security.MessageDigest.getInstance("SHA-1").digest(signature.toByteArray())
+-            .joinToString("") { "%02X".format(it) }
+-        val request = radioHttp.newCall(Request.Builder().url(catalogUrl(query, page))
+-            .header("X-Android-Package", context.packageName).header("X-Android-Cert", cert)
+-            .header("X-Goog-Api-Key", key).build())
+-        call?.cancel()
+-        call = request
+-        status.text = "Loading videos…"
+-        more.isEnabled = false
+-        request.enqueue(object : Callback {
+-            override fun onFailure(call: Call, e: IOException) = finish(null, "Check internet and retry")
+-            override fun onResponse(call: Call, response: Response) {
+-                val result = runCatching {
+-                    response.use {
+-                        check(it.isSuccessful)
+-                        val json = org.json.JSONObject(it.body!!.string())
+-                        clips(json) to json.optString("nextPageToken").ifBlank { null }
+-                    }
+-                }.getOrNull()
+-                finish(result, "YouTube request failed (${response.code}) · check key and quota")
+-            }
+-            fun finish(result: Pair<List<Clip>, String?>?, error: String) {
+-                post {
+-                    if (call !== request || !active) return@post
+-                    more.isEnabled = true
+-                    if (result == null) status.text = error
+-                    else {
+-                        token = result.second
+-                        result.first.forEach(::card)
+-                        more.visibility = if (token == null) GONE else VISIBLE
+-                        status.text = when {
+-                            grid.childCount == 0 -> "No videos found"
+-                            query.isBlank() -> "Popular on YouTube"
+-                            else -> "Results for $query"
+-                        }
+-                    }
+-                }
+-            }
+-        })
+-    }
+-
+-    private fun card(clip: Clip) {
+-        val tile = LinearLayout(context).apply {
+-            orientation = LinearLayout.VERTICAL
+-            setBackgroundColor(0xff203340.toInt())
+-            setPadding(dp(6), dp(6), dp(6), dp(6))
+-        }
+-        val photo = ImageView(context).apply {
+-            scaleType = ImageView.ScaleType.CENTER_CROP
+-            contentDescription = clip.title
+-            setBackgroundColor(ink)
+-        }
+-        tile.addView(photo, LinearLayout.LayoutParams(-1, dp(156)))
+-        tile.addView(TextView(context).apply {
+-            text = android.text.Html.fromHtml(android.text.TextUtils.htmlEncode(clip.title)
+-                .replace("&amp;", "&"), 0).toString()
+-            textSize = 18f
+-            setTextColor(Color.WHITE)
+-            minLines = 2
+-            maxLines = 2
+-        })
+-        tile.addView(TextView(context).apply {
+-            text = clip.channel
+-            setTextColor(ice)
+-            textSize = 16f
+-            maxLines = 1
+-        })
+-        tile.setOnClickListener {
+-            selected?.setBackgroundColor(0xff203340.toInt())
+-            selected = tile
+-            tile.setBackgroundColor(0xff196083.toInt())
+-            start(clip.page)
+-        }
+-        grid.addView(tile, GridLayout.LayoutParams().apply {
+-            width = 0
+-            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+-            setMargins(dp(5), dp(5), dp(5), dp(5))
+-        })
+-        val url = clip.image ?: return
+-        val image = radioHttp.newCall(Request.Builder().url(url).build())
+-        images.add(image)
+-        image.enqueue(object : Callback {
+-            override fun onFailure(call: Call, e: IOException) = Unit
+-            override fun onResponse(call: Call, response: Response) {
+-                val bitmap = response.use {
+-                    if (it.isSuccessful) android.graphics.BitmapFactory.decodeStream(it.body?.byteStream()) else null
+-                }
+-                photo.post { if (!image.isCanceled()) photo.setImageBitmap(bitmap) }
+-            }
+-        })
+-    }
+-
+-    private fun access() = VideoAccess(evidence(), active && isShown && hasWindowFocus(),
+-        web.isNotEmpty(), radioActive())
+-
+     fun enter() {
+         active = true
+-        web = runCatching {
+-            if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName
+-            else "Check on open"
+-        }.getOrNull().orEmpty()
+-        refresh()
+-    }
+-
+-    private fun refresh() {
+-        val cm = context.getSystemService(ConnectivityManager::class.java)
+-        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+-        val route = when {
+-            caps == null -> "No default network"
+-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+-            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
+-            else -> "Other network"
+-        }
+-        val brave = Intent(Intent.ACTION_VIEW, Uri.parse(site.home)).setPackage("com.brave.browser")
+-        val external = if (brave.resolveActivity(context.packageManager) != null) "available externally" else "unavailable"
+-        details.text = "WebView ${web.ifEmpty { "unavailable" }}    ·    Brave $external    ·    $route\n" +
+-            "Check connection sends an HTTPS request to YouTube. Brave opens outside DriveHub and cannot be locked."
+-    }
+-
+-    private fun probe() {
+-        call?.cancel()
+-        refresh()
+-        status.text = "Checking YouTube…"
+-        val request = radioHttp.newCall(Request.Builder().url(site.home).head().build())
+-        call = request
+-        request.enqueue(object : Callback {
+-            fun result(message: String) {
+-                post { if (call === request) status.text = message + "   ·   " + access().reason }
+-            }
+-            override fun onFailure(call: Call, e: IOException) = result("YouTube unreachable")
+-            override fun onResponse(call: Call, response: Response) {
+-                response.use { result("YouTube HTTP ${it.code}") }
+-            }
+-        })
+-    }
+-
+-    private fun start(url: String) {
+-        if (!access().allowed || verifiedPage(url) == null) run { status.text = access().reason; return }
+-        call?.cancel()
+-        call = null
+-        stage.visibility = VISIBLE
++        if (session != null) return
++        removeAllViews()
++        val discovery = evidence() == VideoEvidence.UNKNOWN || radioActive()
++        val url = if (discovery && !browsePage(page)) VideoSite.MOBILE.home else page
+         runCatching {
+-            val session = VideoWeb(stage, { access().allowed }, { lastPage = it }, { error ->
+-                post { if (provider != null) { stopPlayer(); status.text = error } }
+-            })
+-            provider = session
+-            session.open(url)
+-        }.onFailure {
+-            stopPlayer()
+-            status.text = "Unable to initialize WebView"
+-        }
++            val player = VideoWeb(this, {
++                active && (discovery || VideoAccess(evidence(), isShown && hasWindowFocus(),
++                    true, radioActive()).allowed)
++            }, { page = it }, { message ->
++                val source = session
++                post { if (active && source === session) retry(message) }
++            }, discovery)
++            session = player
++            player.open(url)
++        }.onFailure { retry("WebView unavailable") }
++    }
++
++    private fun retry(message: String) {
++        leave()
++        addView(Button(context).apply {
++            text = "$message · Check internet or WebView and tap to retry. Brave opens outside DriveHub and cannot enforce the video lock."
++            setOnClickListener { enter() }
++        })
+     }
+ 
+-    fun back() = provider?.run { exitExpanded() || navigateBack() || run { stopPlayer(); true } } ?: false
++    fun back() = session?.run { exitExpanded() || navigateBack() } ?: false
+ 
+     fun leave() {
+         active = false
+-        call?.cancel()
+-        call = null
+-        stopPlayer()
+-    }
+-
+-    private fun stopPlayer() {
+-        provider?.close()
+-        provider = null
+-        stage.removeAllViews()
+-        stage.visibility = GONE
++        session?.close()
++        session = null
++        removeAllViews()
+     }
+ 
+     override fun onDetachedFromWindow() {
+         leave()
+-        resetResults()
+-        key = ""
+         super.onDetachedFromWindow()
+     }
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+index 5fc218f..2be92c3 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoPolicy.kt
+@@ -58,3 +58,10 @@ internal interface VideoProvider {
+     fun exitExpanded(): Boolean
+     fun navigateBack(): Boolean
+ }
++
++internal fun browsePage(url: String): Boolean {
++    val safe = verifiedPage(url) ?: return false
++    val path = URI(safe).path
++    return path in setOf("/", "/results", "/feed/trending", "/feed/explore") ||
++        path.startsWith("/@") || path.startsWith("/channel/")
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+index 9cd2e14..df13f68 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/aap/VideoWeb.kt
+@@ -9,7 +9,8 @@ internal class VideoWeb(
+     private val stage: FrameLayout,
+     private val permitted: () -> Boolean,
+     private val remember: (String) -> Unit,
+-    private val failure: (String) -> Unit
++    private val failure: (String) -> Unit,
++    private val discovery: Boolean = false
+ ) : VideoProvider {
+     private val browser = WebView(stage.context)
+     private var expanded: View? = null
+@@ -42,7 +43,10 @@ internal class VideoWeb(
+         val previous = button("Back") { navigateBack() }
+         val next = button("Forward") { if (browser.canGoForward()) browser.goForward() }
+         button("Reload") { browser.reload() }
+-        button("Close") { failure("Closed") }
++        if (discovery) row.addView(TextView(stage.context).apply {
++            text = "Video locked"
++            setTextColor(android.graphics.Color.WHITE)
++        })
+         previous.isEnabled = false
+         next.isEnabled = false
+         column.addView(browser, LinearLayout.LayoutParams(-1,0,1f))
+@@ -57,12 +61,44 @@ internal class VideoWeb(
+         }
+         CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false)
+         browser.setDownloadListener { _, _, _, _, _ -> failure("Downloads unavailable") }
++        fun blocked(url: String): Boolean {
++            if (!permitted() || verifiedPage(url) == null) return true
++            if (!discovery || browsePage(url)) return false
++            Toast.makeText(stage.context, "Video locked", Toast.LENGTH_SHORT).show()
++            return true
++        }
+         browser.webViewClient = object : WebViewClient() {
+             override fun shouldOverrideUrlLoading(view: WebView, url: String) =
+-                !permitted() || verifiedPage(url) == null
++                blocked(url)
++
++            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
++                if (!discovery) return null
++                val uri = request.url
++                val host = uri.host.orEmpty()
++                if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
++                    uri.path.orEmpty().contains("videoplayback") ||
++                    request.requestHeaders["Range"] != null ||
++                    request.requestHeaders["Sec-Fetch-Dest"] in listOf("video", "audio")) {
++                    return WebResourceResponse("text/plain", "UTF-8", 403, "Locked", emptyMap(),
++                        byteArrayOf().inputStream())
++                }
++                return null
++            }
++
++            override fun doUpdateVisitedHistory(view: WebView, url: String, reload: Boolean) {
++                if (closed) return
++                if (blocked(url)) {
++                    view.stopLoading()
++                    if (view.canGoBack()) view.goBack() else failure("Video locked")
++                    return
++                }
++                remember(url)
++                previous.isEnabled = view.canGoBack()
++                next.isEnabled = view.canGoForward()
++            }
+ 
+             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+-                if (!permitted() || verifiedPage(url) == null) {
++                if (blocked(url)) {
+                     view.stopLoading()
+                     failure("Navigation blocked")
+                 }
+@@ -76,7 +112,7 @@ internal class VideoWeb(
+             }
+ 
+             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+-                if (request.isForMainFrame) failure("Page failed · ${error.errorCode}")
++                if (!closed && request.isForMainFrame) failure("Page failed · ${error.errorCode}")
+             }
+ 
+             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+@@ -87,7 +123,7 @@ internal class VideoWeb(
+         }
+         browser.webChromeClient = object : WebChromeClient() {
+             override fun onShowCustomView(view: View, cb: CustomViewCallback) {
+-                if (closed || !permitted() || expanded != null) return cb.onCustomViewHidden()
++                if (closed || discovery || !permitted() || expanded != null) return cb.onCustomViewHidden()
+                 callback = cb
+                 expanded = view
+                 stage.addView(view, FrameLayout.LayoutParams(-1,-1))
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt
+similarity index 100%
+rename from app/src/main/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt
+rename to app/src/test/java/com/andrerinas/openheadunit/aap/VideoCatalog.kt
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+index 4f8f25f..b373c99 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/VideoPanelTest.kt
+@@ -47,8 +47,9 @@ class VideoPanelTest {
+         assertTrue(selector.isSelected)
+         assertEquals(View.VISIBLE,video.visibility)
+         assertEquals(View.GONE,radio.visibility)
+-        assertTrue(video.descendants().filterIsInstance<EditText>().single().isEnabled)
+-        assertTrue(video.descendants().none { it is android.webkit.WebView })
++        assertTrue(video.descendants().none { it is EditText })
++        assertTrue(video.descendants().any { it is android.webkit.WebView })
++        assertTrue(video.descendants().filterIsInstance<Button>().none { it.text.contains("API") })
+         frame.measure(View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY),
+             View.MeasureSpec.makeMeasureSpec(1200,View.MeasureSpec.EXACTLY))
+         frame.layout(0,0,1920,1200)
+@@ -65,6 +66,12 @@ class VideoPanelTest {
+         radio.control.dispose()
+     }
+ 
++    @Test fun searchHistory() {
++        assertTrue(browsePage(VideoSite.MOBILE.destination("nature")!!))
++        assertFalse(browsePage("https://m.youtube.com/watch?v=abcdefghijk"))
++        assertFalse(browsePage("https://m.youtube.com/shorts/abcdefghijk"))
++    }
++
+     @Test fun destinations() {
+         assertEquals("https://m.youtube.com/",VideoSite.MOBILE.destination(""))
+         assertTrue(VideoSite.STANDARD.destination("a & b")!!.endsWith("a+%26+b"))
